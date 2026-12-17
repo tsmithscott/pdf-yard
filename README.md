@@ -107,10 +107,4 @@ Then create a GitHub release from the tag, using the changelog section as its no
 
 ## Licence
 
-No licence has been chosen yet, so for now all rights are reserved.
-
-What PDFYard builds on, for when one is picked:
-
-- Python and JavaScript libraries are permissive (MIT, BSD, Apache-2.0) or weak copyleft that only applies to the library itself (MPL-2.0 for pikepdf and OCRmyPDF, LGPL-3.0 for img2pdf and fpdf2). pdf.js is Apache-2.0. The signature fonts (Dancing Script, Great Vibes, Caveat) are under the SIL Open Font License.
-- The Docker image also ships command-line programs that PDFYard runs as separate processes: Ghostscript (AGPL-3.0), Poppler utilities (GPL), LibreOffice (MPL-2.0), Tesseract (Apache-2.0) and qpdf (Apache-2.0). Running them as separate programs doesn't affect PDFYard's own licence, but anyone distributing the image passes those programs on under their own licences, with source available from Ubuntu's archive.
-- AGPL Python PDF libraries such as PyMuPDF were deliberately avoided.
+PDFYard is released under the [MIT License](LICENSE). The Docker image bundles Ghostscript, Poppler, LibreOffice, Tesseract and other programs under their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
