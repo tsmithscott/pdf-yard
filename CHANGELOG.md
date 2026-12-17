@@ -1,0 +1,21 @@
+# Changelog
+
+## 1.0.0 (unreleased)
+
+The first release. One Docker image (`ghcr.io/tsmithscott/pdf-yard`) for amd64 and arm64 with every tool below; no accounts, nothing stored, no outside services.
+
+**Organize:** merge, split (ranges, every N pages, extract), organize pages (reorder, rotate, delete, duplicate, blank pages, with thumbnails), rotate.
+
+**Optimize:** compress (three levels, never larger than the original), repair, OCR (several languages, deskew, auto-rotate), PDF to PDF/A (1b, 2b, 3b).
+
+**Convert to PDF:** Word, Excel and PowerPoint (and OpenDocument, RTF, CSV) via LibreOffice, HTML files and web pages via WeasyPrint, images (JPG, PNG, WebP, GIF, BMP, TIFF).
+
+**Convert from PDF:** Word (editable paragraphs and tables), Excel (tables, real numbers), PowerPoint (slides with editable text), JPG/PNG pages or the original embedded images.
+
+**Edit:** page numbers, watermark (text or image), crop (margins or automatic), and the new in-browser editor: text, pictures, boxes, circles, lines, arrows, freehand drawing, whiteout, highlights and sticky notes (saved as real PDF comments).
+
+**Compare:** a report listing every text change, then each page side by side with removed text in red, added text in green and other visual changes outlined.
+
+**Security:** protect with AES-256 and permissions, unlock, sign (draw, type or upload a signature and initials; add your name and date), redact (mark areas or find text; redacted pages are rebuilt as images so nothing underneath survives; metadata, attachments and scripts removed).
+
+**Self-hosting:** see [docs/self-hosting.md](docs/self-hosting.md).

@@ -2,7 +2,7 @@
 
 Free, self-hostable PDF tools. One Docker image, no accounts, no tracking. Uploaded files are processed in a per-request scratch folder that is deleted as soon as the result has been sent.
 
-**Available now:**
+Everything below runs on your server. PDFYard has no accounts, keeps no files and talks to no outside service (HTML to PDF fetches the page you ask for, nothing else).
 
 | Tool | What it does |
 | --- | --- |
@@ -25,8 +25,12 @@ Free, self-hostable PDF tools. One Docker image, no accounts, no tracking. Uploa
 | PDF to PowerPoint | One slide per page: the page artwork as background, every line of text as an editable text box |
 | PDF to PDF/A | PDF/A-1b, 2b or 3b via OCRmyPDF (pikepdf, falling back to Ghostscript) |
 | OCR | Searchable text layer with Tesseract via OCRmyPDF; several languages at once, skip/redo/force, deskew, auto-rotate |
+| Edit | Add text (any language), pictures, boxes, circles, lines, arrows, freehand drawing and whiteout in the browser; highlights and sticky notes are saved as real PDF comments |
+| Sign | Draw, type (three handwriting fonts) or upload your signature and initials, place and resize them on any page, add your name and the date |
+| Redact | Mark areas by hand or find text (names, numbers, emails) to mark every match; redacted pages are rebuilt as images so the content underneath is gone for good; optional OCR to keep the rest searchable; strips metadata, attachments and scripts |
+| Compare | Report with every text change listed, then each page side by side: removed text in red, added text in green, other visual changes outlined |
 
-**Coming next:** edit, sign, redact and compare.
+Sign places a picture of your signature, like signing a printout. It is not a certificate-based digital signature.
 
 ## Run it
 
@@ -47,6 +51,8 @@ Then open http://localhost:8080. A [docker-compose.yml](docker-compose.yml) is i
 The image ships Tesseract language packs for English, German, French, Spanish, Italian, Portuguese, Dutch and Polish. For others, build your own image with `docker build --build-arg OCR_LANGUAGES="eng jpn chi_sim" .`
 
 API docs are served at `/api/docs`.
+
+PDFYard has no login. Anyone who can reach it can use it, so keep it on a private network or put it behind a reverse proxy with authentication. [docs/self-hosting.md](docs/self-hosting.md) covers reverse proxies, upload sizes, keeping files in memory, resources, upgrades and custom builds.
 
 ## Develop
 
@@ -80,13 +86,24 @@ backend/app/jobs.py      per-request scratch folders and cleanup
 backend/app/pages.py     page range parsing ("1-3, 5, 8-")
 backend/app/tools/       one module per PDF tool
 frontend/src/            tool grid, upload UI, per-tool options, pdf.js page views
+frontend/src/editor.ts   the page editor behind Edit, Sign and Redact
+docs/                    self-hosting guide
 Dockerfile               builds the frontend, then the Ubuntu runtime (Python, Ghostscript, Poppler, LibreOffice, Tesseract)
 .github/workflows/ci.yml lint, test, build; publishes to GHCR from main and v* tags
 ```
 
 ## Releases
 
-Every push to `main` publishes `ghcr.io/tsmithscott/pdf-yard:latest` (amd64 and arm64). Tagging `v1.2.3` also publishes `1.2.3` and `1.2`. Pull requests build and smoke-test the image without publishing.
+Every push to `main` publishes `ghcr.io/tsmithscott/pdf-yard:latest` (amd64 and arm64). Tagging `v1.2.3` also publishes `1.2.3` and `1.2`. Pull requests build and smoke-test the image without publishing. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+To cut a release, bump the version in `backend/pyproject.toml`, `backend/app/__init__.py` and `frontend/package.json`, add a section to the changelog, then tag and push:
+
+```sh
+git tag -a v1.0.0 -m "PDFYard 1.0.0"
+git push origin v1.0.0
+```
+
+Then create a GitHub release from the tag, using the changelog section as its notes.
 
 ## Licence
 

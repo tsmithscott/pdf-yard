@@ -1,7 +1,7 @@
 {
   "name": "pdfyard-frontend",
   "private": true,
-  "version": "0.3.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,6 +14,9 @@
     "vite": "^8.4.4"
   },
   "dependencies": {
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/dancing-script": "^5.3.1",
+    "@fontsource/great-vibes": "^5.3.1",
     "pdfjs-dist": "^6.5.438"
   }
 }

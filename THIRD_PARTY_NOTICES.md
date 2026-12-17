@@ -11,6 +11,7 @@ The Docker image also bundles other software, which keeps its own licence. PDFYa
 | [LibreOffice](https://www.libreoffice.org/) | MPL-2.0 | Office to PDF conversion |
 | [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) | Apache-2.0 | OCR |
 | [qpdf](https://qpdf.sourceforge.io/) (inside pikepdf) | Apache-2.0 | PDF structure editing |
+| Signature fonts: [Dancing Script](https://github.com/googlefonts/DancingScript), [Great Vibes](https://github.com/googlefonts/great-vibes), [Caveat](https://github.com/googlefonts/caveat) (via Fontsource) | SIL OFL-1.1 | typed signatures in Sign PDF |
 | Ubuntu base image and fonts (DejaVu, Liberation, Carlito, Caladea) | various free licences | runtime and font substitution |
 
 Python packages (such as FastAPI, pikepdf, OCRmyPDF, WeasyPrint, pdfplumber and reportlab) and the frontend's npm packages (such as pdf.js) are installed from PyPI and npm under their own licences. Licence texts for the Ubuntu packages are in `/usr/share/doc/<package>/copyright` inside the image.

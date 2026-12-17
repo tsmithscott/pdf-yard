@@ -13,8 +13,10 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .config import settings
 from .jobs import Job, stem, sweep_stale_jobs
+from .tools import compare as compare_tool
 from .tools import compress as compress_tool
 from .tools import crop as crop_tool
+from .tools import edit as edit_tool
 from .tools import html as html_tool
 from .tools import images_to_pdf as images_tool
 from .tools import ocr as ocr_tool
@@ -23,6 +25,7 @@ from .tools import organize as organize_tool
 from .tools import page_numbers as numbers_tool
 from .tools import pdf_to_images as to_images_tool
 from .tools import pdf_to_office as to_office
+from .tools import redact as redact_tool
 from .tools import repair as repair_tool
 from .tools import security
 from .tools import watermark as watermark_tool
@@ -552,6 +555,148 @@ async def ocr(
         "ocr.zip",
         lambda src, label, out: ocr_tool.ocr(src, label, out, langs, mode, deskew, rotate, pages),
     )
+
+
+Images = Annotated[
+    list[UploadFile] | None,
+    File(description="Pictures used by image objects, referred to by position (0, 1, ...)"),
+]
+Objects = Annotated[
+    str,
+    Form(
+        description="JSON list of objects. Each has page (1-based), kind (text, image, rect, "
+        "ellipse, line, arrow, pen, whiteout, highlight, note) and x, y, w, h as fractions of "
+        "the page as the reader sees it, from the top-left. Optional: color, fill, width "
+        "(stroke, pt), opacity, text, size (font pt), font (helvetica, times, courier), bold, "
+        "italic, image (index into images), points ([[x, y], ...] for line, arrow and pen)."
+    ),
+]
+
+
+async def _edit(file: UploadFile, objects: str, images: list[UploadFile] | None, suffix: str):
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        pictures = [await job.save_image(i) for i in images or [] if i.filename]
+        out = job.path("edited.pdf")
+        await run_in_threadpool(
+            edit_tool.edit, src, file.filename or "File", out, objects, pictures
+        )
+        return job.respond(out, f"{stem(file.filename)}_{suffix}.pdf", "application/pdf")
+
+    return await _run(job, work())
+
+
+@app.post("/api/edit", response_class=FileResponse)
+async def edit(file: OneFile, objects: Objects, images: Images = None) -> FileResponse:
+    """Add text, images, shapes, freehand drawing, highlights and notes."""
+    return await _edit(file, objects, images, "edited")
+
+
+@app.post("/api/sign", response_class=FileResponse)
+async def sign(file: OneFile, objects: Objects, images: Images = None) -> FileResponse:
+    """Place signatures (as images), initials, names and dates. Same objects as /api/edit."""
+    return await _edit(file, objects, images, "signed")
+
+
+@app.post("/api/redact/find")
+async def redact_find(
+    file: OneFile,
+    terms: Annotated[str, Form(description="One search term per line")],
+    case_sensitive: Annotated[bool, Form()] = False,
+    whole_words: Annotated[bool, Form()] = False,
+) -> dict:
+    """Find text to redact. Returns boxes in the same form /api/redact takes."""
+    job = Job()
+    try:
+        src = await job.save_pdf(file)
+        matches = await run_in_threadpool(
+            redact_tool.find,
+            src,
+            file.filename or "File",
+            terms.splitlines(),
+            case_sensitive,
+            whole_words,
+        )
+        return {"matches": matches}
+    finally:
+        job.cleanup()
+
+
+@app.post("/api/redact", response_class=FileResponse)
+async def redact(
+    file: OneFile,
+    boxes: Annotated[
+        str,
+        Form(
+            description='JSON list like [{"page": 1, "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.05}], '
+            "fractions of the page as the reader sees it, from the top-left. A box may "
+            'set its own "color"'
+        ),
+    ],
+    color: Annotated[str, Form()] = "#000000",
+    dpi: Annotated[int, Form(description="150, 200 or 300")] = 200,
+    ocr: Annotated[bool, Form(description="Make the redacted pages searchable again")] = False,
+    languages: Annotated[str, Form(description='For OCR, e.g. "eng+deu"')] = "eng",
+    scrub: Annotated[
+        bool, Form(description="Also remove metadata, attachments and scripts")
+    ] = True,
+) -> FileResponse:
+    """Permanently remove the content under the boxes. Pages with redactions are
+    rebuilt as images, so nothing underneath can be recovered."""
+    langs = [code.strip() for code in re.split(r"[+,\s]+", languages) if code.strip()]
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        out = job.path("redacted.pdf")
+        await run_in_threadpool(
+            lambda: redact_tool.redact(
+                src,
+                file.filename or "File",
+                out,
+                job.dir,
+                boxes,
+                color=color,
+                dpi=dpi,
+                ocr=ocr,
+                languages=langs,
+                scrub=scrub,
+            )
+        )
+        return job.respond(out, f"{stem(file.filename)}_redacted.pdf", "application/pdf")
+
+    return await _run(job, work())
+
+
+@app.post("/api/compare", response_class=FileResponse)
+async def compare(
+    files: Annotated[list[UploadFile], File(description="The original, then the changed PDF")],
+) -> FileResponse:
+    """Compare two PDFs. Returns a report: a summary of text changes, then each
+    page side by side with removed text in red, added text in green and other
+    visual differences outlined in orange."""
+    if len(files) != 2:
+        raise HTTPException(400, "Upload exactly two PDF files to compare")
+    job = Job()
+
+    async def work():
+        a = await job.save_pdf(files[0])
+        b = await job.save_pdf(files[1])
+        out = job.path("comparison.pdf")
+        await run_in_threadpool(
+            compare_tool.compare,
+            a,
+            files[0].filename or "Original",
+            b,
+            files[1].filename or "Changed",
+            out,
+            job.dir,
+        )
+        return job.respond(out, "comparison.pdf", "application/pdf")
+
+    return await _run(job, work())
 
 
 if settings.static_dir.is_dir():

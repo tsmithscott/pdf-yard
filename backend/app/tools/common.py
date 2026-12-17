@@ -76,3 +76,10 @@ def visible_box(page: pikepdf.Page) -> tuple[float, float, float, float]:
     """The page's crop box (or media box) as normalised x0, y0, x1, y1."""
     box = [float(v) for v in page.cropbox]
     return min(box[0], box[2]), min(box[1], box[3]), max(box[0], box[2]), max(box[1], box[3])
+
+
+def visual_size(page: pikepdf.Page) -> tuple[float, float]:
+    """Width and height in points as the reader sees the page (rotation applied)."""
+    x0, y0, x1, y1 = visible_box(page)
+    w, h = x1 - x0, y1 - y0
+    return (h, w) if page_rotation(page) in (90, 270) else (w, h)
