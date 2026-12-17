@@ -95,7 +95,7 @@ Dockerfile               builds the frontend, then the Ubuntu runtime (Python, G
 
 ## Releases
 
-Every push to `main` publishes `latest` (amd64 and arm64) to Docker Hub (`tsmithscott/pdfyard`) and GHCR (`ghcr.io/tsmithscott/pdf-yard`). Tagging `v1.2.3` publishes `1.2.3`, `1.2`, `1` and `latest` to both. Docker Hub publishing uses the `DOCKERHUB_USERNAME` repository variable (or secret) and the `DOCKERHUB_TOKEN` secret; without a username the run warns and pushes to GHCR only. The Docker Hub overview comes from [docker/README.md](docker/README.md) and is updated on every push to `main` when the `DOCKERHUB_DESCRIPTION_TOKEN` secret (a Docker Hub token with Read, Write, Delete) is set. Pull requests build and smoke-test the image without publishing. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Every push to `main` publishes `latest` (amd64 and arm64) to Docker Hub (`tsmithscott/pdfyard`) and GHCR (`ghcr.io/tsmithscott/pdf-yard`). Tagging `v1.2.3` publishes `1.2.3`, `1.2`, `1` and `latest` to both. Docker Hub publishing uses the `DOCKERHUB_USERNAME` repository variable (or secret) and the `DOCKERHUB_TOKEN` secret; without a username the run warns and pushes to GHCR only. The Docker Hub overview comes from [docker/README.md](docker/README.md) and is updated on every push to `main` using `DOCKERHUB_DESCRIPTION_TOKEN`, or `DOCKERHUB_TOKEN` if that is unset; the token needs Read, Write, Delete access. Pull requests build and smoke-test the image without publishing. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 To cut a release, bump the version in `backend/pyproject.toml`, `backend/app/__init__.py` and `frontend/package.json`, add a section to the changelog, then tag and push:
 

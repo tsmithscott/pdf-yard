@@ -120,12 +120,13 @@ jobs:
     env:
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
       # Docker Hub needs a Read, Write, Delete token to edit a repository's description.
-      DOCKERHUB_DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+      # Uses DOCKERHUB_DESCRIPTION_TOKEN if set, otherwise DOCKERHUB_TOKEN.
+      DOCKERHUB_DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN || secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - name: Warn if not configured
         if: env.DOCKERHUB_USERNAME == '' || env.DOCKERHUB_DESCRIPTION_TOKEN == ''
-        run: echo "::warning::Set DOCKERHUB_USERNAME and the DOCKERHUB_DESCRIPTION_TOKEN secret to update the Docker Hub overview."
+        run: echo "::warning::Set DOCKERHUB_USERNAME and a Read, Write, Delete token (DOCKERHUB_DESCRIPTION_TOKEN or DOCKERHUB_TOKEN) to update the Docker Hub overview."
       - uses: peter-evans/dockerhub-description@v5
         if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_DESCRIPTION_TOKEN != ''
         with:
