@@ -7,10 +7,12 @@ PDFYard is one Docker image with everything inside: the web app, the API and the
 ```sh
 docker run -d --name pdfyard -p 8080:8080 --restart unless-stopped \
   --tmpfs /tmp/pdfyard \
-  ghcr.io/tsmithscott/pdf-yard:latest
+  tsmithscott/pdfyard:latest
 ```
 
 Open http://localhost:8080.
+
+The same image is also published to GitHub as `ghcr.io/tsmithscott/pdf-yard`. Besides `latest`, every release is tagged with its full version (`1.0.0`), minor (`1.0`) and major (`1`), so you can pin as tightly as you like.
 
 Or with Docker Compose, using the [docker-compose.yml](../docker-compose.yml) in the repository:
 
@@ -128,7 +130,7 @@ PDFYard can be served at the root of a host name. Serving it under a sub-path (`
 ## Upgrading
 
 ```sh
-docker pull ghcr.io/tsmithscott/pdf-yard:latest
+docker pull tsmithscott/pdfyard:latest
 docker rm -f pdfyard
 docker run -d ... # the same command as before
 ```

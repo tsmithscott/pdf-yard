@@ -2,7 +2,7 @@
 
 ## 1.0.0 (unreleased)
 
-The first release. One Docker image (`ghcr.io/tsmithscott/pdf-yard`) for amd64 and arm64 with every tool below; no accounts, nothing stored, no outside services.
+The first release. One Docker image (`tsmithscott/pdfyard` on Docker Hub, `ghcr.io/tsmithscott/pdf-yard` on GitHub) for amd64 and arm64 with every tool below; no accounts, nothing stored, no outside services.
 
 **Organize:** merge, split (ranges, every N pages, extract), organize pages (reorder, rotate, delete, duplicate, blank pages, with thumbnails), rotate.
 
