@@ -1,0 +1,12 @@
+services:
+  pdfyard:
+    image: ghcr.io/tsmithscott/pdf-yard:latest
+    ports:
+      - "8080:8080"
+    environment:
+      PDFYARD_MAX_UPLOAD_MB: "200"
+      PDFYARD_MAX_FILES: "50"
+    # Keep scratch files in memory so nothing touches disk.
+    tmpfs:
+      - /tmp/pdfyard
+    restart: unless-stopped
