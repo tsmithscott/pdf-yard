@@ -1,12 +1,14 @@
 """Per-request scratch space. Every upload lives in its own folder that is
 removed as soon as the response has been sent (or the request fails)."""
 
+import mimetypes
 import shutil
 import tempfile
 import zipfile
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
+from PIL import Image
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
@@ -27,10 +29,10 @@ class Job:
     def path(self, name: str) -> Path:
         return self.dir / name
 
-    async def save_pdf(self, upload: UploadFile) -> Path:
-        """Stream an upload to disk, enforcing the size limit and a PDF header."""
+    async def _save(self, upload: UploadFile, suffix: str) -> Path:
+        """Stream an upload to disk, enforcing the size limit."""
         self._n += 1
-        dest = self.dir / f"in-{self._n:03d}.pdf"
+        dest = self.dir / f"in-{self._n:03d}{suffix}"
         size = 0
         with dest.open("wb") as out:
             while chunk := await upload.read(CHUNK):
@@ -40,9 +42,28 @@ class Job:
                         413, f"{upload.filename} is larger than {settings.max_upload_mb} MB"
                     )
                 out.write(chunk)
+        return dest
+
+    async def save_pdf(self, upload: UploadFile) -> Path:
+        """Save an upload and check it starts like a PDF."""
+        dest = await self._save(upload, ".pdf")
         with dest.open("rb") as f:
             if b"%PDF-" not in f.read(1024):
                 raise HTTPException(400, f"{upload.filename or 'File'} is not a PDF")
+        return dest
+
+    async def save_image(self, upload: UploadFile) -> Path:
+        """Save an upload and check that Pillow can read it as an image."""
+        dest = await self._save(upload, ".img")
+        try:
+            with Image.open(dest) as img:
+                img.verify()
+        except Image.DecompressionBombError as e:
+            raise HTTPException(400, f"{upload.filename or 'Image'} has too many pixels") from e
+        except Exception as e:
+            raise HTTPException(
+                400, f"{upload.filename or 'File'} is not an image this server can read"
+            ) from e
         return dest
 
     def respond(self, path: Path, download_name: str, media_type: str) -> FileResponse:
@@ -53,11 +74,12 @@ class Job:
             background=BackgroundTask(self.cleanup),
         )
 
-    def respond_pdf_or_zip(self, files: list[tuple[Path, str]], zip_name: str) -> FileResponse:
+    def respond_one_or_zip(self, files: list[tuple[Path, str]], zip_name: str) -> FileResponse:
         """One output file is sent as-is; several are zipped."""
         if len(files) == 1:
             path, name = files[0]
-            return self.respond(path, name, "application/pdf")
+            media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return self.respond(path, name, media_type)
         archive = self.path("output.zip")
         used: set[str] = set()
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -67,9 +89,11 @@ class Job:
 
 
 def stem(filename: str | None, fallback: str = "document") -> str:
+    """File name without folders or extension."""
     name = Path(filename or fallback).name
-    if name.lower().endswith(".pdf"):
-        name = name[:-4]
+    base, dot, _ = name.rpartition(".")
+    if dot and base:
+        name = base
     return name or fallback
 
 
