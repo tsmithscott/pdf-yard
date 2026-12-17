@@ -111,3 +111,26 @@ jobs:
           docker exec pdfyard sh -c 'gs --version && pdftoppm -v && soffice --version && tesseract --list-langs'
           for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/health && exit 0; sleep 1; done
           docker logs pdfyard; exit 1
+
+  dockerhub-description:
+    # Keeps the Docker Hub overview in sync with docker/README.md.
+    needs: [image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      # Docker Hub needs a Read, Write, Delete token to edit a repository's description.
+      DOCKERHUB_DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Warn if not configured
+        if: env.DOCKERHUB_USERNAME == '' || env.DOCKERHUB_DESCRIPTION_TOKEN == ''
+        run: echo "::warning::Set DOCKERHUB_USERNAME and the DOCKERHUB_DESCRIPTION_TOKEN secret to update the Docker Hub overview."
+      - uses: peter-evans/dockerhub-description@v5
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_DESCRIPTION_TOKEN != ''
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_DESCRIPTION_TOKEN }}
+          repository: ${{ env.DOCKERHUB_USERNAME }}/pdfyard
+          short-description: "Free, self-hostable PDF tools: merge, split, compress, convert, OCR, edit, sign. No accounts."
+          readme-filepath: ./docker/README.md
