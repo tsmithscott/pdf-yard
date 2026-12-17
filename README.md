@@ -2,8 +2,24 @@
 
 Free, self-hostable PDF tools. One Docker image, no accounts, no tracking. Uploaded files are processed in a per-request scratch folder that is deleted as soon as the result has been sent.
 
-**Available now:** merge, split (by ranges, every N pages, or extract pages), rotate (all or selected pages, one or many files).
-**Coming next:** compress, organize, page numbers, watermark, protect/unlock, crop, repair, PDF ↔ images, Office conversion, PDF/A, OCR, edit, sign and more.
+**Available now:**
+
+| Tool | What it does |
+| --- | --- |
+| Merge | Combine PDFs in the order you choose |
+| Split | By ranges, every N pages, or extract pages |
+| Compress | Three levels (72/150/300 dpi images); never returns a bigger file |
+| Organize | Reorder, rotate, delete, duplicate pages, insert blank pages, with live thumbnails |
+| Rotate | All or selected pages, one or many files |
+| Page numbers | Six positions, custom text like `Page {n} of {total}`, page selection, start number |
+| Watermark | Text or image, opacity, rotation, nine positions or tiled, over or under content |
+| Crop | Set margins with a live preview, or trim white space automatically |
+| Protect / Unlock | AES-256 password, optional print/copy/edit restrictions; remove a known password |
+| Repair | Rebuild broken cross-reference tables; falls back to re-rendering with Ghostscript |
+| PDF to images | Render pages to JPG/PNG at 72/150/300 dpi, or extract embedded images losslessly |
+| Images to PDF | JPG, PNG, WebP, GIF, BMP, TIFF; fit to image, A4 or Letter; JPGs embedded without re-encoding |
+
+**Coming next:** Office conversion, PDF/A, OCR, edit, sign, redact and compare.
 
 ## Run it
 
@@ -23,7 +39,7 @@ API docs are served at `/api/docs`.
 
 ## Develop
 
-Backend (Python 3.12+, FastAPI, pikepdf/qpdf):
+Backend (Python 3.12+, FastAPI, pikepdf/qpdf). Ghostscript and Poppler (`poppler-utils`) must be on the PATH for compress, auto-crop, repair and PDF to images; tests that need them are skipped without them.
 
 ```sh
 cd backend
@@ -33,7 +49,7 @@ pytest
 uvicorn app.main:app --reload --port 8000
 ```
 
-Frontend (TypeScript + Vite, no framework):
+Frontend (TypeScript + Vite, no framework; pdf.js renders page thumbnails and is loaded only on the pages that use it):
 
 ```sh
 cd frontend
@@ -50,8 +66,8 @@ backend/app/main.py      API routes and static file serving
 backend/app/jobs.py      per-request scratch folders and cleanup
 backend/app/pages.py     page range parsing ("1-3, 5, 8-")
 backend/app/tools/       one module per PDF tool
-frontend/src/            tool grid, upload UI and per-tool options
-Dockerfile               builds the frontend, then the Python runtime image
+frontend/src/            tool grid, upload UI, per-tool options, pdf.js page views
+Dockerfile               builds the frontend, then the Ubuntu runtime (Python, Ghostscript, Poppler)
 .github/workflows/ci.yml lint, test, build; publishes to GHCR from main and v* tags
 ```
 

@@ -12,5 +12,8 @@
   "devDependencies": {
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.5.438"
   }
 }

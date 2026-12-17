@@ -20,7 +20,7 @@ function home(): HTMLElement {
     "section",
     { class: "home" },
     h("h1", {}, "Every PDF tool you need, on your own server"),
-    h("p", { class: "lead" }, "Merge, split, rotate and more. Nothing leaves this server and nothing is kept."),
+    h("p", { class: "lead" }, "Merge, split, compress, convert and more. Nothing leaves this server and nothing is kept."),
     h(
       "div",
       { class: "grid" },
@@ -45,25 +45,40 @@ function toolPage(tool: Tool): HTMLElement {
   const options = OPTIONS[tool.id]();
   const list = h("ol", { class: "files" });
   const status = h("div", { class: "status", "aria-live": "polite" });
-  const picker = h("input", { type: "file", accept: "application/pdf,.pdf", multiple: tool.multiple, hidden: true });
+  const images = tool.accepts === "image";
+  const noun = images ? "image" : "PDF file";
+  const picker = h("input", { type: "file", accept: images ? "image/*" : "application/pdf,.pdf", multiple: tool.multiple, hidden: true });
   const action = h("button", { class: "btn primary", type: "button" }, tool.name);
-  const workspace = h("div", { class: "workspace", hidden: true }, h("div", { class: "file-col" }, list), h("aside", { class: "side" }, options.el, action, status));
+  const resultView = h("figure", { class: "result-preview", hidden: true });
+  const workspace = h("div", { class: "workspace", hidden: true }, h("div", { class: "file-col" }, list, options.main, resultView), h("aside", { class: "side" }, options.el, action, status));
+  const previews = new Map<File, string>();
+
+  const accepted = (f: File) =>
+    images ? f.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp|tiff?)$/i.test(f.name) : f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+
+  /** The set of files changed (not just their order). */
+  const changed = () => {
+    resultView.hidden = true;
+    render();
+    options.onFiles?.(files);
+  };
 
   const addFiles = (incoming: FileList | File[]) => {
-    const pdfs = [...incoming].filter((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
-    if (pdfs.length < incoming.length) showError("Only PDF files can be added.");
+    const ok = [...incoming].filter(accepted);
+    if (ok.length < incoming.length) showError(images ? "Only images can be added." : "Only PDF files can be added.");
     else status.replaceChildren();
-    const tooBig = pdfs.find((f) => f.size > limits.max_upload_mb * 1024 * 1024);
+    const tooBig = ok.find((f) => f.size > limits.max_upload_mb * 1024 * 1024);
     if (tooBig) return showError(`${tooBig.name} is larger than ${limits.max_upload_mb} MB.`);
-    files = tool.multiple ? [...files, ...pdfs].slice(0, limits.max_files) : pdfs.slice(0, 1);
-    render();
+    if (!ok.length) return;
+    files = tool.multiple ? [...files, ...ok].slice(0, limits.max_files) : ok.slice(0, 1);
+    changed();
   };
 
   const drop = h(
     "div",
     { class: "dropzone", tabindex: "0", role: "button", onclick: () => picker.click(), onkeydown: (e) => ["Enter", " "].includes((e as KeyboardEvent).key) && picker.click() },
-    h("strong", {}, tool.multiple ? "Choose PDF files" : "Choose a PDF file"),
-    h("span", {}, "or drop them here"),
+    h("strong", {}, tool.multiple ? `Choose ${noun}s` : `Choose a ${noun}`),
+    h("span", {}, tool.multiple ? "or drop them here" : "or drop it here"),
   );
   for (const target of [drop, workspace]) {
     target.addEventListener("dragover", (e) => {
@@ -98,12 +113,12 @@ function toolPage(tool: Tool): HTMLElement {
         const item = h(
           "li",
           { draggable: tool.multiple ? "true" : "false" },
-          h("span", { class: "doc" }, "PDF"),
+          images ? h("img", { class: "thumb-sm", alt: "", src: previewOf(f) }) : h("span", { class: "doc" }, "PDF"),
           h("span", { class: "name", title: f.name }, f.name),
           h("span", { class: "size" }, formatSize(f.size)),
           tool.multiple && h("button", { class: "icon-btn", type: "button", title: "Move up", disabled: i === 0, onclick: () => move(i - 1) }, "↑"),
           tool.multiple && h("button", { class: "icon-btn", type: "button", title: "Move down", disabled: i === files.length - 1, onclick: () => move(i + 1) }, "↓"),
-          h("button", { class: "icon-btn", type: "button", title: "Remove", onclick: () => (files.splice(i, 1), render()) }, "✕"),
+          h("button", { class: "icon-btn", type: "button", title: "Remove", onclick: () => (files.splice(i, 1), changed()) }, "✕"),
         );
         item.addEventListener("dragstart", () => (dragIndex = i));
         item.addEventListener("dragover", (e) => dragIndex >= 0 && e.preventDefault());
@@ -118,9 +133,29 @@ function toolPage(tool: Tool): HTMLElement {
         return item;
       }),
     );
-    if (tool.multiple) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, "+ Add more files")));
+    if (tool.multiple) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, `+ Add more ${images ? "images" : "files"}`)));
     action.disabled = files.length < tool.minFiles;
     action.title = action.disabled ? `Add at least ${tool.minFiles} files` : "";
+  }
+
+  /** Render the first page of a PDF result next to the settings. */
+  async function showResult(blob: Blob, name: string) {
+    try {
+      const { openPreview } = await import("./preview");
+      const doc = await openPreview(new File([blob], name, { type: "application/pdf" }));
+      const canvas = await doc.render(0, 460);
+      const pages = doc.pageCount;
+      doc.destroy();
+      resultView.replaceChildren(h("figcaption", {}, `Result: page 1 of ${pages}`), canvas);
+      resultView.hidden = false;
+    } catch {
+      resultView.hidden = true; // e.g. a protected result can't be previewed without its password
+    }
+  }
+
+  function previewOf(f: File): string {
+    if (!previews.has(f)) previews.set(f, URL.createObjectURL(f));
+    return previews.get(f)!;
   }
 
   function showError(message: string) {
@@ -128,6 +163,8 @@ function toolPage(tool: Tool): HTMLElement {
   }
 
   action.addEventListener("click", async () => {
+    const problem = options.validate?.();
+    if (problem) return showError(problem);
     const form = new FormData();
     for (const f of files) form.append(tool.multiple ? "files" : "file", f, f.name);
     options.collect(form);
@@ -145,8 +182,14 @@ function toolPage(tool: Tool): HTMLElement {
       });
       const url = URL.createObjectURL(result.blob);
       const link = h("a", { class: "btn primary", href: url, download: result.filename }, `Download ${result.filename}`);
-      status.replaceChildren(h("div", { class: "done" }, h("p", {}, "Done."), link, h("button", { class: "btn link", type: "button", onclick: () => (files = [], render(), status.replaceChildren()) }, "Start over")));
+      const before = files.reduce((n, f) => n + f.size, 0);
+      const saved = tool.showSavings && result.blob.size < before ? Math.round((1 - result.blob.size / before) * 100) : 0;
+      const summary = tool.showSavings
+        ? h("p", { class: "savings" }, saved ? `${formatSize(before)} → ${formatSize(result.blob.size)}, ${saved}% smaller.` : "This file is already as small as it can get without losing quality.")
+        : null;
+      status.replaceChildren(h("div", { class: "done" }, h("p", {}, "Done."), summary, link, h("button", { class: "btn link", type: "button", onclick: () => ((files = []), changed(), status.replaceChildren()) }, "Start over")));
       link.click();
+      if (result.blob.type === "application/pdf") void showResult(result.blob, result.filename);
     } catch (err) {
       showError((err as Error).message);
     } finally {

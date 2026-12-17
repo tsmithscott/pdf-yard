@@ -50,7 +50,8 @@ def _extract(
     outputs: list[tuple[Path, str]] = []
     seen: set[tuple[int, int]] = set()
     for i in indexes:
-        for key, raw in pdf.pages[i].get_images().items():
+        per_page = 0
+        for raw in pdf.pages[i].get_images().values():
             if raw.objgen in seen:
                 continue
             seen.add(raw.objgen)
@@ -59,8 +60,10 @@ def _extract(
                 written = Path(PdfImage(raw).extract_to(fileprefix=str(workdir / f"img-{n:05d}")))
             except Exception:
                 continue  # unusual colour spaces or filters; skip rather than fail
-            suffix = written.suffix
-            outputs.append((written, f"{name}-page-{i + 1:0{width}d}-{key.lstrip('/')}{suffix}"))
+            per_page += 1
+            outputs.append(
+                (written, f"{name}-page-{i + 1:0{width}d}-image-{per_page}{written.suffix}")
+            )
     if not outputs:
         raise HTTPException(400, "No images were found on the selected pages")
     return outputs

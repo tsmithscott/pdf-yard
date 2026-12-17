@@ -382,6 +382,7 @@ def test_pdf_extract_images(client):
     )
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "image/jpeg"
+    assert r.headers["content-disposition"].endswith('p-page-1-image-1.jpg"')
     assert Image.open(io.BytesIO(r.content)).size == (1600, 1600)
 
 
