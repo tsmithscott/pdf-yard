@@ -1,5 +1,6 @@
 import { serverConfig } from "./api";
 import { h } from "./dom";
+import { createEditor, type Editor, makeStamp, type Stamp } from "./editor";
 import { cropPreview, pageGrid } from "./pages";
 
 /** Each tool's settings panel. `collect` adds the settings to the request. */
@@ -575,7 +576,185 @@ function ocr(): Options {
   };
 }
 
+function editorOptions(ed: Editor, extra: HTMLElement[], empty: string): Options {
+  return {
+    el: h("div", { class: "options" }, ...extra, ed.props),
+    main: ed.main,
+    onFiles: (files) => void ed.load(files[0]),
+    validate: () => (ed.objects().length ? null : empty),
+    collect: (form) => ed.collect(form),
+  };
+}
+
+function editPdf(): Options {
+  const ed = createEditor({ tools: ["select", "text", "image", "rect", "ellipse", "line", "arrow", "pen", "highlight", "note", "whiteout"] });
+  return editorOptions(
+    ed,
+    [h("small", { class: "muted" }, "Text, pictures, shapes and drawings become part of the page. Highlights and notes are kept as comments that other PDF readers can still edit.")],
+    "Add something to a page first.",
+  );
+}
+
+function sign(): Options {
+  const ed = createEditor({ tools: ["select", "text", "date"] });
+  const slot = (title: string, placeholder: string, width: number) => {
+    let stamp: Stamp | null = null;
+    const img = h("img", { alt: `Your ${title.toLowerCase()}`, hidden: true });
+    const empty = h("span", { class: "muted" }, "Not created yet");
+    const place = h("button", { class: "btn", type: "button", disabled: true, onclick: () => stamp && ed.setStamp(stamp) }, "Place");
+    const create = h(
+      "button",
+      {
+        class: "btn",
+        type: "button",
+        onclick: async () => {
+          const { createSignature } = await import("./signature");
+          const blob = await createSignature(`Create your ${title.toLowerCase()}`, placeholder);
+          if (!blob) return;
+          stamp = await makeStamp(blob, width);
+          if (!stamp) return;
+          img.src = stamp.src;
+          img.hidden = false;
+          empty.hidden = true;
+          create.textContent = "Change";
+          place.disabled = false;
+          ed.setStamp(stamp);
+        },
+      },
+      "Create",
+    );
+    return h(
+      "div",
+      { class: "sig-slot" },
+      h("span", { class: "sig-slot-title" }, title),
+      h("button", { class: "sig-preview", type: "button", title: `Place your ${title.toLowerCase()}`, onclick: () => (stamp ? ed.setStamp(stamp) : create.click()) }, img, empty),
+      h("div", { class: "row" }, create, place),
+    );
+  };
+  return editorOptions(
+    ed,
+    [
+      slot("Signature", "Jane Smith", 0.28),
+      slot("Initials", "JS", 0.1),
+      h("small", { class: "muted" }, "Create your signature, then click the page where it goes. Drag it to move it, or its corner to resize. Place it on as many pages as you need. Use Text and Date for your name or the date."),
+    ],
+    "Place your signature on a page first.",
+  );
+}
+
+function redact(): Options {
+  let file: File | undefined;
+  const count = h("p", { class: "muted" });
+  const ed = createEditor({
+    tools: ["select", "redact"],
+    onChange: () => {
+      const n = ed.objects().length;
+      count.textContent = n ? `${n} area${n > 1 ? "s" : ""} marked.` : "Nothing marked yet.";
+    },
+  });
+  ed.setTool("redact");
+  const terms = h("textarea", { rows: "3", placeholder: "One per line: names, numbers, emails…" });
+  const caseBox = h("input", { type: "checkbox" });
+  const wholeBox = h("input", { type: "checkbox" });
+  const findStatus = h("small", { class: "muted", "aria-live": "polite" });
+  const find = h(
+    "button",
+    {
+      class: "btn",
+      type: "button",
+      onclick: async () => {
+        if (!file) return;
+        if (!terms.value.trim()) return void (findStatus.textContent = "Type something to search for.");
+        find.disabled = true;
+        findStatus.textContent = "Searching…";
+        try {
+          const form = new FormData();
+          form.append("file", file, file.name);
+          form.append("terms", terms.value);
+          form.append("case_sensitive", String(caseBox.checked));
+          form.append("whole_words", String(wholeBox.checked));
+          const r = await fetch("/api/redact/find", { method: "POST", body: form });
+          const body = await r.json();
+          if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Search failed");
+          const matches = body.matches as { page: number; x: number; y: number; w: number; h: number }[];
+          for (const m of matches) ed.add({ page: m.page - 1, kind: "redact", x: m.x, y: m.y, w: m.w, h: m.h });
+          const pages = new Set(matches.map((m) => m.page)).size;
+          findStatus.textContent = matches.length ? `Marked ${matches.length} match${matches.length > 1 ? "es" : ""} on ${pages} page${pages > 1 ? "s" : ""}. Check them below.` : "Not found. Scanned pages need OCR first.";
+        } catch (err) {
+          findStatus.textContent = (err as Error).message;
+        } finally {
+          find.disabled = false;
+        }
+      },
+    },
+    "Find and mark",
+  );
+  let dpi = "200";
+  const ocrBox = h("input", { type: "checkbox" });
+  const lang = select([["eng", "English"]], "eng");
+  serverConfig.then((c) => {
+    const codes = c.ocr_languages.length ? c.ocr_languages : ["eng"];
+    lang.replaceChildren(...codes.map((code) => h("option", { value: code, selected: code === "eng" }, LANGUAGE_NAMES[code] ?? code)));
+  });
+  const langField = field("OCR language", lang);
+  langField.hidden = true;
+  ocrBox.addEventListener("change", () => (langField.hidden = !ocrBox.checked));
+  const scrub = h("input", { type: "checkbox", checked: true });
+  const opts = editorOptions(
+    ed,
+    [
+      h("small", { class: "muted" }, "Drag over anything that must go, or search for it. Pages with redactions are rebuilt as images, so the text, pictures and links underneath are removed for good."),
+      field("Find text", terms),
+      h("div", { class: "checks" }, h("label", { class: "check" }, caseBox, " Match case"), h("label", { class: "check" }, wholeBox, " Whole words")),
+      find,
+      findStatus,
+      count,
+      h("button", { class: "btn link", type: "button", onclick: () => ed.removeAll() }, "Clear all marks"),
+      h("details", {}, h("summary", {}, "More options"), h("div", { class: "options" },
+        field("Quality of redacted pages", radios("redact-dpi", [["150", "150 dpi"], ["200", "200 dpi"], ["300", "300 dpi"]], dpi, (v) => (dpi = v))),
+        h("label", { class: "check" }, ocrBox, " Make redacted pages searchable again (OCR)"),
+        langField,
+        h("label", { class: "check" }, scrub, " Also remove metadata, attachments and scripts"),
+      )),
+    ],
+    "Mark at least one area to redact.",
+  );
+  return {
+    ...opts,
+    onFiles(files) {
+      file = files[0];
+      findStatus.textContent = "";
+      void ed.load(file);
+    },
+    collect(form) {
+      const boxes = ed.objects().filter((o) => o.kind === "redact").map((o) => ({ page: o.page + 1, x: o.x, y: o.y, w: o.w, h: o.h, color: o.color }));
+      form.append("boxes", JSON.stringify(boxes));
+      form.append("dpi", dpi);
+      form.append("ocr", String(ocrBox.checked));
+      form.append("languages", lang.value);
+      form.append("scrub", String(scrub.checked));
+    },
+  };
+}
+
+function compare(): Options {
+  return {
+    el: h(
+      "div",
+      { class: "options" },
+      h("p", { class: "muted" }, "Add the original first, then the changed version. Use the arrows to swap them."),
+      h("ul", { class: "legend" }, h("li", { class: "removed" }, "Removed text"), h("li", { class: "added" }, "Added text"), h("li", { class: "visual" }, "Other changes (pictures, layout)")),
+      h("small", { class: "muted" }, "You get a PDF report: a list of every text change, then each page side by side. Scanned pages are compared by how they look; run OCR on them first to compare their text."),
+    ),
+    collect() {},
+  };
+}
+
 export const OPTIONS: Record<string, () => Options> = {
+  edit: editPdf,
+  sign,
+  redact,
+  compare,
   "word-to-pdf": officeToPdf("word"),
   "excel-to-pdf": officeToPdf("excel"),
   "powerpoint-to-pdf": officeToPdf("powerpoint"),

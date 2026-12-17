@@ -79,7 +79,7 @@ function toolPage(tool: Tool): HTMLElement {
     const tooBig = ok.find((f) => f.size > limits.max_upload_mb * 1024 * 1024);
     if (tooBig) return showError(`${tooBig.name} is larger than ${limits.max_upload_mb} MB.`);
     if (!ok.length) return;
-    files = tool.multiple ? [...files, ...ok].slice(0, limits.max_files) : ok.slice(0, 1);
+    files = tool.multiple ? [...files, ...ok].slice(0, Math.min(limits.max_files, tool.maxFiles ?? Infinity)) : ok.slice(0, 1);
     changed();
   };
 
@@ -123,6 +123,7 @@ function toolPage(tool: Tool): HTMLElement {
           "li",
           { draggable: tool.multiple ? "true" : "false" },
           images ? h("img", { class: "thumb-sm", alt: "", src: previewOf(f) }) : h("span", { class: `doc doc-${kind.badge.toLowerCase()}` }, kind.badge),
+          tool.fileLabels?.[i] ? h("span", { class: `file-label file-label-${i}` }, tool.fileLabels[i]) : null,
           h("span", { class: "name", title: f.name }, f.name),
           h("span", { class: "size" }, formatSize(f.size)),
           tool.multiple && h("button", { class: "icon-btn", type: "button", title: "Move up", disabled: i === 0, onclick: () => move(i - 1) }, "↑"),
@@ -142,20 +143,22 @@ function toolPage(tool: Tool): HTMLElement {
         return item;
       }),
     );
-    if (tool.multiple) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, `+ Add more ${kind.plural}`)));
+    if (tool.multiple && files.length < (tool.maxFiles ?? Infinity)) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, `+ Add more ${kind.plural}`)));
     action.disabled = files.length < tool.minFiles;
     action.title = action.disabled ? `Add at least ${tool.minFiles} ${tool.minFiles > 1 ? kind.plural : kind.noun}` : "";
   }
 
-  /** Render the first page of a PDF result next to the settings. */
+  /** Render the first page(s) of a PDF result next to the settings. */
   async function showResult(blob: Blob, name: string) {
     try {
       const { openPreview } = await import("./preview");
       const doc = await openPreview(new File([blob], name, { type: "application/pdf" }));
-      const canvas = await doc.render(0, 460);
+      const shown = Math.min(doc.pageCount, tool.previewPages ?? 1);
+      const canvases = [];
+      for (let i = 0; i < shown; i++) canvases.push(await doc.render(i, shown > 1 ? 640 : 460));
       const pages = doc.pageCount;
       doc.destroy();
-      resultView.replaceChildren(h("figcaption", {}, `Result: page 1 of ${pages}`), canvas);
+      resultView.replaceChildren(h("figcaption", {}, shown > 1 ? `Result: first ${shown} of ${pages} pages` : `Result: page 1 of ${pages}`), ...canvases);
       resultView.hidden = false;
     } catch {
       resultView.hidden = true; // e.g. a protected result can't be previewed without its password

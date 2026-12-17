@@ -1,6 +1,6 @@
 [project]
 name = "pdfyard"
-version = "0.3.0"
+version = "1.0.0"
 description = "Free, self-hostable PDF toolkit"
 requires-python = ">=3.12"
 dependencies = [
