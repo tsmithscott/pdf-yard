@@ -35,10 +35,10 @@ Sign places a picture of your signature, like signing a printout. It is not a ce
 ## Run it
 
 ```sh
-docker run -d -p 8080:8080 --name pdfyard ghcr.io/tsmithscott/pdf-yard:latest
+docker run -d -p 8080:8080 --name pdfyard tsmithscott/pdfyard:latest
 ```
 
-Then open http://localhost:8080. A [docker-compose.yml](docker-compose.yml) is included too.
+Then open http://localhost:8080. The image is on Docker Hub as `tsmithscott/pdfyard` and on GitHub as `ghcr.io/tsmithscott/pdf-yard`; both get the same tags. Use `latest`, or pin a version such as `1.0.0` or `1`. A [docker-compose.yml](docker-compose.yml) is included too.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Dockerfile               builds the frontend, then the Ubuntu runtime (Python, G
 
 ## Releases
 
-Every push to `main` publishes `ghcr.io/tsmithscott/pdf-yard:latest` (amd64 and arm64). Tagging `v1.2.3` also publishes `1.2.3` and `1.2`. Pull requests build and smoke-test the image without publishing. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Every push to `main` publishes `latest` (amd64 and arm64) to Docker Hub (`tsmithscott/pdfyard`) and GHCR (`ghcr.io/tsmithscott/pdf-yard`). Tagging `v1.2.3` publishes `1.2.3`, `1.2`, `1` and `latest` to both. Docker Hub publishing uses the `DOCKERHUB_USERNAME` repository variable and the `DOCKERHUB_TOKEN` secret, and is skipped if the variable is unset. Pull requests build and smoke-test the image without publishing. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 To cut a release, bump the version in `backend/pyproject.toml`, `backend/app/__init__.py` and `frontend/package.json`, add a section to the changelog, then tag and push:
 

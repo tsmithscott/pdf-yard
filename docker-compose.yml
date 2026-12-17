@@ -1,6 +1,6 @@
 services:
   pdfyard:
-    image: ghcr.io/tsmithscott/pdf-yard:latest
+    image: tsmithscott/pdfyard:latest
     ports:
       - "8080:8080"
     environment:
