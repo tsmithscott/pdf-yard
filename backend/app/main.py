@@ -10,6 +10,15 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .config import settings
 from .jobs import Job, stem, sweep_stale_jobs
+from .tools import compress as compress_tool
+from .tools import crop as crop_tool
+from .tools import images_to_pdf as images_tool
+from .tools import organize as organize_tool
+from .tools import page_numbers as numbers_tool
+from .tools import pdf_to_images as to_images_tool
+from .tools import repair as repair_tool
+from .tools import security
+from .tools import watermark as watermark_tool
 from .tools.merge import merge as merge_pdfs
 from .tools.rotate import rotate as rotate_pdf
 from .tools.split import split as split_pdf
@@ -32,6 +41,8 @@ app = FastAPI(
 )
 
 Files = Annotated[list[UploadFile], File(description="PDF files")]
+OneFile = Annotated[UploadFile, File(description="PDF file")]
+Pages = Annotated[str, Form(description='Pages to change, like "1-3, 5". Empty = all')]
 
 
 def _check_count(files: list[UploadFile], minimum: int = 1) -> None:
@@ -100,7 +111,7 @@ async def split(
             every,
             merge_ranges,
         )
-        return job.respond_pdf_or_zip(outputs, f"{name}_split.zip")
+        return job.respond_one_or_zip(outputs, f"{name}_split.zip")
 
     return await _run(job, work())
 
@@ -122,7 +133,259 @@ async def rotate(
             out = job.path(f"rotated-{n:03d}.pdf")
             await run_in_threadpool(rotate_pdf, src, f.filename or "File", out, angle, pages)
             outputs.append((out, f"{stem(f.filename)}_rotated.pdf"))
-        return job.respond_pdf_or_zip(outputs, "rotated.zip")
+        return job.respond_one_or_zip(outputs, "rotated.zip")
+
+    return await _run(job, work())
+
+
+async def _each_file(files: list[UploadFile], suffix: str, zip_name: str, process) -> FileResponse:
+    """Run `process(src, label, out)` on every uploaded PDF; return one PDF or a zip."""
+    _check_count(files)
+    job = Job()
+
+    async def work():
+        outputs = []
+        for n, f in enumerate(files, 1):
+            src = await job.save_pdf(f)
+            out = job.path(f"out-{n:03d}.pdf")
+            await run_in_threadpool(process, src, f.filename or "File", out)
+            outputs.append((out, f"{stem(f.filename)}_{suffix}.pdf"))
+        return job.respond_one_or_zip(outputs, zip_name)
+
+    return await _run(job, work())
+
+
+@app.post("/api/compress", response_class=FileResponse)
+async def compress(
+    files: Files,
+    level: Annotated[Literal["extreme", "recommended", "low"], Form()] = "recommended",
+) -> FileResponse:
+    """Reduce file size. extreme = 72 dpi images, recommended = 150 dpi, low = 300 dpi.
+    The result is never larger than the original."""
+    return await _each_file(
+        files,
+        "compressed",
+        "compressed.zip",
+        lambda src, label, out: compress_tool.compress(src, label, out, level),
+    )
+
+
+@app.post("/api/organize", response_class=FileResponse)
+async def organize(
+    file: OneFile,
+    layout: Annotated[
+        str,
+        Form(
+            description='JSON list of pages, e.g. [{"page": 2, "rotate": 90}, {"page": null}]. '
+            '"page" is 1-based; null inserts a blank page.'
+        ),
+    ],
+) -> FileResponse:
+    """Reorder, delete, duplicate, rotate pages and insert blank pages."""
+    parsed = organize_tool.parse_layout(layout)
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        out = job.path("organized.pdf")
+        await run_in_threadpool(organize_tool.organize, src, file.filename or "File", out, parsed)
+        return job.respond(out, f"{stem(file.filename)}_organized.pdf", "application/pdf")
+
+    return await _run(job, work())
+
+
+@app.post("/api/page-numbers", response_class=FileResponse)
+async def page_numbers(
+    file: OneFile,
+    position: Annotated[str, Form(description="e.g. bottom-center, top-right")] = "bottom-center",
+    margin: Annotated[float, Form(description="Distance from the edge in points")] = 28,
+    first_number: Annotated[int, Form()] = 1,
+    pages: Pages = "",
+    text: Annotated[str, Form(description="{n} = page number, {total} = last number")] = "{n}",
+    font_size: Annotated[float, Form()] = 11,
+    color: Annotated[str, Form()] = "#000000",
+) -> FileResponse:
+    """Stamp page numbers."""
+    return await _each_file(
+        [file],
+        "numbered",
+        "numbered.zip",
+        lambda src, label, out: numbers_tool.page_numbers(
+            src, label, out, position, margin, first_number, pages, text, font_size, color
+        ),
+    )
+
+
+@app.post("/api/watermark", response_class=FileResponse)
+async def watermark(
+    file: OneFile,
+    text: Annotated[str, Form()] = "",
+    image: Annotated[UploadFile | None, File(description="Image instead of text")] = None,
+    font: Annotated[Literal["helvetica", "times", "courier"], Form()] = "helvetica",
+    font_size: Annotated[float, Form()] = 48,
+    color: Annotated[str, Form()] = "#cc0000",
+    opacity: Annotated[float, Form(description="0 to 1")] = 0.3,
+    rotation: Annotated[float, Form(description="Degrees counter-clockwise")] = 45,
+    position: Annotated[str, Form()] = "middle-center",
+    tile: Annotated[bool, Form(description="Repeat across the page")] = False,
+    scale: Annotated[float, Form(description="Image width as a fraction of the page")] = 0.5,
+    layer: Annotated[Literal["over", "under"], Form()] = "over",
+    pages: Pages = "",
+) -> FileResponse:
+    """Add a text or image watermark."""
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        img = await job.save_image(image) if image is not None and image.filename else None
+        out = job.path("watermarked.pdf")
+        await run_in_threadpool(
+            lambda: watermark_tool.watermark(
+                src,
+                file.filename or "File",
+                out,
+                text=text,
+                image=img,
+                font=font,
+                font_size=font_size,
+                color=color,
+                opacity=opacity,
+                rotation=rotation,
+                position=position,
+                tile=tile,
+                scale=scale,
+                layer=layer,
+                pages=pages,
+            )
+        )
+        return job.respond(out, f"{stem(file.filename)}_watermarked.pdf", "application/pdf")
+
+    return await _run(job, work())
+
+
+@app.post("/api/protect", response_class=FileResponse)
+async def protect(
+    file: OneFile,
+    password: Annotated[str, Form(description="Needed to open the file")],
+    owner_password: Annotated[
+        str, Form(description="Needed to lift restrictions. Defaults to the password")
+    ] = "",
+    allow_print: Annotated[bool, Form()] = True,
+    allow_copy: Annotated[bool, Form()] = True,
+    allow_modify: Annotated[bool, Form()] = True,
+) -> FileResponse:
+    """Encrypt a PDF with AES-256 and a password."""
+    return await _each_file(
+        [file],
+        "protected",
+        "protected.zip",
+        lambda src, label, out: security.protect(
+            src, label, out, password, owner_password, allow_print, allow_copy, allow_modify
+        ),
+    )
+
+
+@app.post("/api/unlock", response_class=FileResponse)
+async def unlock(
+    file: OneFile,
+    password: Annotated[str, Form()] = "",
+) -> FileResponse:
+    """Remove the password and restrictions from a PDF you have the password for."""
+    return await _each_file(
+        [file],
+        "unlocked",
+        "unlocked.zip",
+        lambda src, label, out: security.unlock(src, label, out, password),
+    )
+
+
+@app.post("/api/crop", response_class=FileResponse)
+async def crop(
+    file: OneFile,
+    mode: Annotated[Literal["margins", "auto"], Form()] = "margins",
+    top: Annotated[float, Form(description="mm")] = 0,
+    right: Annotated[float, Form(description="mm")] = 0,
+    bottom: Annotated[float, Form(description="mm")] = 0,
+    left: Annotated[float, Form(description="mm")] = 0,
+    padding: Annotated[float, Form(description="mm kept around content in auto mode")] = 5,
+    pages: Pages = "",
+) -> FileResponse:
+    """Trim page margins, or cut away white space around the content automatically."""
+    return await _each_file(
+        [file],
+        "cropped",
+        "cropped.zip",
+        lambda src, label, out: crop_tool.crop(
+            src, label, out, mode, top, right, bottom, left, padding, pages
+        ),
+    )
+
+
+@app.post("/api/repair", response_class=FileResponse)
+async def repair(files: Files) -> FileResponse:
+    """Rebuild damaged PDFs (broken cross-reference tables, truncated files)."""
+    return await _each_file(files, "repaired", "repaired.zip", repair_tool.repair)
+
+
+@app.post("/api/pdf-to-images", response_class=FileResponse)
+async def pdf_to_images(
+    file: OneFile,
+    mode: Annotated[Literal["pages", "extract"], Form()] = "pages",
+    format: Annotated[Literal["jpg", "png"], Form()] = "jpg",
+    dpi: Annotated[int, Form()] = 150,
+    pages: Pages = "",
+) -> FileResponse:
+    """Render pages to JPG/PNG, or extract the images embedded in the PDF."""
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        name = stem(file.filename)
+        outputs = await run_in_threadpool(
+            to_images_tool.pdf_to_images,
+            src,
+            file.filename or "File",
+            name,
+            job.dir,
+            mode,
+            format,
+            dpi,
+            pages,
+        )
+        return job.respond_one_or_zip(outputs, f"{name}_images.zip")
+
+    return await _run(job, work())
+
+
+@app.post("/api/images-to-pdf", response_class=FileResponse)
+async def images_to_pdf(
+    files: Annotated[list[UploadFile], File(description="JPG, PNG, WebP, GIF, BMP or TIFF")],
+    page_size: Annotated[Literal["fit", "a4", "letter"], Form()] = "fit",
+    orientation: Annotated[Literal["auto", "portrait", "landscape"], Form()] = "auto",
+    margin: Annotated[Literal["none", "small", "big"], Form()] = "none",
+    merge: Annotated[bool, Form(description="One PDF for all images")] = True,
+) -> FileResponse:
+    """Turn images into a PDF, one page per image."""
+    _check_count(files)
+    job = Job()
+
+    async def work():
+        images = [(await job.save_image(f), f.filename) for f in files]
+        groups = [images] if merge else [[i] for i in images]
+        outputs = []
+        for n, group in enumerate(groups, 1):
+            out = job.path(f"out-{n:03d}.pdf")
+            await run_in_threadpool(
+                images_tool.images_to_pdf,
+                [p for p, _ in group],
+                out,
+                page_size,
+                orientation,
+                margin,
+            )
+            name = "images.pdf" if len(group) > 1 else f"{stem(group[0][1], 'image')}.pdf"
+            outputs.append((out, name))
+        return job.respond_one_or_zip(outputs, "images.zip")
 
     return await _run(job, work())
 

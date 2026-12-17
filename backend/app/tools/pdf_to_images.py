@@ -1,0 +1,66 @@
+from pathlib import Path
+
+import pikepdf
+from fastapi import HTTPException
+from pikepdf import PdfImage
+
+from .common import open_pdf, run, select_pages
+
+
+def pdf_to_images(
+    src: Path,
+    label: str,
+    name: str,
+    workdir: Path,
+    mode: str = "pages",
+    fmt: str = "jpg",
+    dpi: int = 150,
+    pages: str = "",
+) -> list[tuple[Path, str]]:
+    """mode 'pages' renders each selected page to an image with Poppler.
+    mode 'extract' pulls out the images embedded in those pages unchanged
+    (where possible), skipping duplicates."""
+    if mode not in ("pages", "extract"):
+        raise HTTPException(400, f"Unknown mode '{mode}'")
+    if fmt not in ("jpg", "png"):
+        raise HTTPException(400, "Format must be jpg or png")
+    if not 36 <= dpi <= 600:
+        raise HTTPException(400, "Resolution must be between 36 and 600 dpi")
+
+    with open_pdf(src, label) as pdf:
+        indexes = select_pages(pages, len(pdf.pages))
+        width = len(str(len(pdf.pages)))
+        if mode == "extract":
+            return _extract(pdf, indexes, name, workdir, width)
+
+    outputs = []
+    for i in indexes:
+        prefix = workdir / f"page-{i + 1:05d}"
+        args = ["pdftoppm", "-f", i + 1, "-l", i + 1, "-singlefile", "-r", dpi]
+        args += ["-jpeg", "-jpegopt", "quality=90"] if fmt == "jpg" else ["-png"]
+        run([*args, src, prefix], label, "Rendering pages")
+        rendered = prefix.with_suffix(".jpg" if fmt == "jpg" else ".png")
+        outputs.append((rendered, f"{name}-page-{i + 1:0{width}d}.{fmt}"))
+    return outputs
+
+
+def _extract(
+    pdf: pikepdf.Pdf, indexes: list[int], name: str, workdir: Path, width: int
+) -> list[tuple[Path, str]]:
+    outputs: list[tuple[Path, str]] = []
+    seen: set[tuple[int, int]] = set()
+    for i in indexes:
+        for key, raw in pdf.pages[i].get_images().items():
+            if raw.objgen in seen:
+                continue
+            seen.add(raw.objgen)
+            n = len(outputs) + 1
+            try:
+                written = Path(PdfImage(raw).extract_to(fileprefix=str(workdir / f"img-{n:05d}")))
+            except Exception:
+                continue  # unusual colour spaces or filters; skip rather than fail
+            suffix = written.suffix
+            outputs.append((written, f"{name}-page-{i + 1:0{width}d}-{key.lstrip('/')}{suffix}"))
+    if not outputs:
+        raise HTTPException(400, "No images were found on the selected pages")
+    return outputs
