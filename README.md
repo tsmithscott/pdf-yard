@@ -87,3 +87,7 @@ Dockerfile               builds the frontend, then the Ubuntu runtime (Python, G
 ## Releases
 
 Every push to `main` publishes `ghcr.io/tsmithscott/pdf-yard:latest` (amd64 and arm64). Tagging `v1.2.3` also publishes `1.2.3` and `1.2`. Pull requests build and smoke-test the image without publishing.
+
+## Licence
+
+PDFYard is released under the [MIT License](LICENSE). The Docker image bundles Ghostscript, Poppler, LibreOffice, Tesseract and other programs under their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
