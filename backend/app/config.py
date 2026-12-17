@@ -18,6 +18,16 @@ class Settings:
         os.getenv("PDFYARD_STATIC_DIR", str(Path(__file__).resolve().parent.parent / "static"))
     )
 
+    # Let HTML to PDF fetch pages and assets from private networks (LAN, localhost,
+    # cloud metadata). Off by default so the server can't be used to reach them.
+    allow_private_urls: bool = os.getenv("PDFYARD_ALLOW_PRIVATE_URLS", "").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    # CPU cores one OCR or PDF/A job may use.
+    ocr_jobs: int = int(os.getenv("PDFYARD_OCR_JOBS", "0")) or min(4, os.cpu_count() or 1)
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024

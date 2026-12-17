@@ -1,3 +1,4 @@
+import { serverConfig } from "./api";
 import { h } from "./dom";
 import { cropPreview, pageGrid } from "./pages";
 
@@ -440,7 +441,150 @@ function imagesToPdf(): Options {
   };
 }
 
+function officeToPdf(kind: "word" | "excel" | "powerpoint") {
+  return (): Options => {
+    const singlePage = h("input", { type: "checkbox" });
+    const hints = {
+      word: "Layout, fonts and pictures are kept. Fonts that aren't installed on the server are swapped for ones with the same widths.",
+      excel: "Every sheet is converted, in order.",
+      powerpoint: "Each slide becomes a page. Speaker notes are left out.",
+    };
+    return {
+      el: h(
+        "div",
+        { class: "options" },
+        h("p", { class: "muted" }, hints[kind]),
+        kind === "excel" && h("label", { class: "check" }, singlePage, " Fit each sheet on one page"),
+        h("small", { class: "muted" }, "Several files come back together in a zip."),
+      ),
+      collect: (form) => form.append("one_page_per_sheet", String(singlePage.checked)),
+    };
+  };
+}
+
+function htmlToPdf(): Options {
+  let size = "a4";
+  let orientation = "portrait";
+  let margin = "small";
+  const url = h("input", { type: "url", placeholder: "https://example.com", inputmode: "url" });
+  const screen = h("input", { type: "checkbox", checked: true });
+  let hasFile = false;
+  const urlField = field("Web page address", url, "Pages are rendered without running their scripts.");
+  const el = h(
+    "div",
+    { class: "options" },
+    urlField,
+    h("p", { class: "or" }, "or choose an HTML file on the left"),
+    field("Page size", radios("html-size", [["a4", "A4"], ["letter", "Letter"], ["a3", "A3"], ["legal", "Legal"]], size, (v) => (size = v))),
+    field("Orientation", radios("html-orient", [["portrait", "Portrait"], ["landscape", "Landscape"]], orientation, (v) => (orientation = v))),
+    field("Margin", radios("html-margin", [["none", "None"], ["small", "Small"], ["big", "Big"]], margin, (v) => (margin = v))),
+    h("label", { class: "check" }, screen, " Look like the screen version (not the print version)"),
+  );
+  return {
+    el,
+    onFiles(files) {
+      hasFile = files.length > 0;
+      urlField.hidden = hasFile;
+      (el.querySelector(".or") as HTMLElement).hidden = hasFile;
+    },
+    validate: () => (hasFile || url.value.trim() ? null : "Enter a web page address or choose an HTML file."),
+    collect(form) {
+      if (!hasFile) form.append("url", url.value.trim());
+      form.append("page_size", size);
+      form.append("orientation", orientation);
+      form.append("margin", margin);
+      form.append("screen", String(screen.checked));
+    },
+  };
+}
+
+function pdfToOffice(hint: string) {
+  return (): Options => {
+    const pages = pagesInput();
+    return {
+      el: h("div", { class: "options" }, h("p", { class: "muted" }, hint), pages.el, h("small", { class: "muted" }, "Scanned PDFs have no text to convert. Run OCR PDF on them first.")),
+      collect: (form) => form.append("pages", pages.input.value),
+    };
+  };
+}
+
+function pdfa(): Options {
+  let level = "2b";
+  const hints: Record<string, string> = {
+    "1b": "PDF/A-1b: the oldest level, for systems that require it. No transparency.",
+    "2b": "PDF/A-2b: recommended. Keeps transparency and layers, accepted almost everywhere.",
+    "3b": "PDF/A-3b: like 2b, and allows other files to be attached inside.",
+  };
+  const hint = h("small", { class: "muted" }, hints[level]);
+  return {
+    el: h(
+      "div",
+      { class: "options" },
+      field("Conformance level", radios("pdfa-level", [["1b", "PDF/A-1b"], ["2b", "PDF/A-2b"], ["3b", "PDF/A-3b"]], level, (v) => ((level = v), (hint.textContent = hints[v])))),
+      hint,
+      h("small", { class: "muted" }, "Fonts are embedded and colours made device independent, so the file looks the same in any viewer, years from now."),
+    ),
+    collect: (form) => form.append("level", level),
+  };
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  eng: "English", deu: "German", fra: "French", spa: "Spanish", ita: "Italian", por: "Portuguese", nld: "Dutch",
+  pol: "Polish", swe: "Swedish", dan: "Danish", nor: "Norwegian", fin: "Finnish", ces: "Czech", tur: "Turkish",
+  rus: "Russian", ukr: "Ukrainian", ell: "Greek", ara: "Arabic", heb: "Hebrew", hin: "Hindi", jpn: "Japanese",
+  kor: "Korean", chi_sim: "Chinese (simplified)", chi_tra: "Chinese (traditional)", ron: "Romanian", hun: "Hungarian",
+};
+
+function ocr(): Options {
+  let mode = "skip";
+  const deskew = h("input", { type: "checkbox" });
+  const rotate = h("input", { type: "checkbox", checked: true });
+  const list = h("div", { class: "lang-list", role: "group", "aria-label": "Languages" });
+  const pages = pagesInput("Leave empty to OCR every page, or list pages like 1, 3-5.");
+  serverConfig.then((c) => {
+    const codes = [...(c.ocr_languages.length ? c.ocr_languages : ["eng"])].sort((a, b) => (LANGUAGE_NAMES[a] ?? a).localeCompare(LANGUAGE_NAMES[b] ?? b));
+    list.replaceChildren(...codes.map((code) => h("label", {}, h("input", { type: "checkbox", value: code, checked: code === "eng" }), LANGUAGE_NAMES[code] ?? code)));
+  });
+  const hints: Record<string, string> = {
+    skip: "Pages that already have text are left as they are.",
+    redo: "Replaces text recognised earlier by another OCR program.",
+    force: "Every page is turned into an image and recognised again. Use when existing text is garbled.",
+  };
+  const hint = h("small", { class: "muted" }, hints[mode]);
+  const el = h(
+    "div",
+    { class: "options" },
+    field("Document language", list, "Pick every language the text is written in."),
+    field("Pages with text", radios("ocr-mode", [["skip", "Skip"], ["redo", "Redo OCR"], ["force", "Redo all"]], mode, (v) => ((mode = v), (hint.textContent = hints[v]), (deskew.disabled = v === "redo"))), undefined),
+    hint,
+    h("label", { class: "check" }, rotate, " Turn sideways and upside-down pages"),
+    h("label", { class: "check" }, deskew, " Straighten crooked scans"),
+    pages.el,
+  );
+  const chosen = () => [...list.querySelectorAll<HTMLInputElement>("input:checked")].map((i) => i.value);
+  return {
+    el,
+    validate: () => (chosen().length ? null : "Pick at least one language."),
+    collect(form) {
+      form.append("languages", chosen().join("+"));
+      form.append("mode", mode);
+      form.append("deskew", String(deskew.checked && mode !== "redo"));
+      form.append("rotate", String(rotate.checked));
+      form.append("pages", pages.input.value);
+    },
+  };
+}
+
 export const OPTIONS: Record<string, () => Options> = {
+  "word-to-pdf": officeToPdf("word"),
+  "excel-to-pdf": officeToPdf("excel"),
+  "powerpoint-to-pdf": officeToPdf("powerpoint"),
+  "html-to-pdf": htmlToPdf,
+  "pdf-to-word": pdfToOffice("Text is turned into paragraphs you can edit, keeping fonts, sizes and colours. Tables and pictures are kept in place."),
+  "pdf-to-excel": pdfToOffice("Every page becomes a sheet holding the tables found on it. Numbers become real numbers you can add up."),
+  "pdf-to-powerpoint": pdfToOffice("Every page becomes a slide that looks like the original, with each line of text in its own editable box."),
+  pdfa,
+  ocr,
   merge,
   split,
   rotate,

@@ -1,6 +1,6 @@
 [project]
 name = "pdfyard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Free, self-hostable PDF toolkit"
 requires-python = ">=3.12"
 dependencies = [
@@ -11,6 +11,12 @@ dependencies = [
     "pillow>=12",
     "reportlab>=5",
     "img2pdf>=0.6",
+    "ocrmypdf>=17.15",
+    "weasyprint>=70",
+    "pdfplumber>=0.11.11",
+    "python-docx>=1.2",
+    "openpyxl>=3.1.5",
+    "python-pptx>=1.0.2",
 ]
 
 [project.optional-dependencies]

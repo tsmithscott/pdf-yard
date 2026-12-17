@@ -66,6 +66,17 @@ class Job:
             ) from e
         return dest
 
+    async def save_document(self, upload: UploadFile, extensions: set[str]) -> Path:
+        """Save an upload whose type is told by its extension (Office, HTML),
+        keeping that extension so converters recognise the format."""
+        suffix = Path(upload.filename or "").suffix.lower()
+        if suffix not in extensions:
+            allowed = ", ".join(sorted(e.lstrip(".").upper() for e in extensions))
+            raise HTTPException(
+                400, f"{upload.filename or 'File'} is not a supported file type ({allowed})"
+            )
+        return await self._save(upload, suffix)
+
     def respond(self, path: Path, download_name: str, media_type: str) -> FileResponse:
         return FileResponse(
             path,

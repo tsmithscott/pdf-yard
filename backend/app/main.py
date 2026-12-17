@@ -1,6 +1,9 @@
 import logging
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -12,10 +15,14 @@ from .config import settings
 from .jobs import Job, stem, sweep_stale_jobs
 from .tools import compress as compress_tool
 from .tools import crop as crop_tool
+from .tools import html as html_tool
 from .tools import images_to_pdf as images_tool
+from .tools import ocr as ocr_tool
+from .tools import office as office_tool
 from .tools import organize as organize_tool
 from .tools import page_numbers as numbers_tool
 from .tools import pdf_to_images as to_images_tool
+from .tools import pdf_to_office as to_office
 from .tools import repair as repair_tool
 from .tools import security
 from .tools import watermark as watermark_tool
@@ -68,7 +75,11 @@ def health() -> dict:
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"max_upload_mb": settings.max_upload_mb, "max_files": settings.max_files}
+    return {
+        "max_upload_mb": settings.max_upload_mb,
+        "max_files": settings.max_files,
+        "ocr_languages": ocr_tool.languages(),
+    }
 
 
 @app.post("/api/merge", response_class=FileResponse)
@@ -388,6 +399,159 @@ async def images_to_pdf(
         return job.respond_one_or_zip(outputs, "images.zip")
 
     return await _run(job, work())
+
+
+@app.post("/api/office-to-pdf", response_class=FileResponse)
+async def office_to_pdf(
+    files: Annotated[
+        list[UploadFile], File(description="Word, Excel, PowerPoint or OpenDocument files")
+    ],
+    one_page_per_sheet: Annotated[
+        bool, Form(description="Spreadsheets: put each sheet on a single page")
+    ] = False,
+) -> FileResponse:
+    """Convert Word, Excel and PowerPoint files (and their OpenDocument
+    equivalents) to PDF with LibreOffice."""
+    _check_count(files)
+    job = Job()
+
+    async def work():
+        inputs = [
+            (await job.save_document(f, office_tool.EXTENSIONS), f.filename or "File")
+            for f in files
+        ]
+        pdfs = await run_in_threadpool(
+            office_tool.office_to_pdf, inputs, job.dir, one_page_per_sheet
+        )
+        outputs = [(pdf, f"{stem(name)}.pdf") for pdf, (_, name) in zip(pdfs, inputs, strict=True)]
+        return job.respond_one_or_zip(outputs, "converted.zip")
+
+    return await _run(job, work())
+
+
+@app.post("/api/html-to-pdf", response_class=FileResponse)
+async def html_to_pdf(
+    file: Annotated[UploadFile | None, File(description="An HTML file")] = None,
+    url: Annotated[str, Form(description="A web page address, used when no file is sent")] = "",
+    page_size: Annotated[Literal["a4", "letter", "a3", "legal"], Form()] = "a4",
+    orientation: Annotated[Literal["portrait", "landscape"], Form()] = "portrait",
+    margin: Annotated[Literal["none", "small", "big"], Form()] = "small",
+    screen: Annotated[
+        bool, Form(description="Use the page's screen styles rather than its print styles")
+    ] = True,
+) -> FileResponse:
+    """Turn an HTML file or a web page into a PDF. Pages are rendered without
+    JavaScript. Private network addresses are refused unless
+    PDFYARD_ALLOW_PRIVATE_URLS is set."""
+    has_file = file is not None and bool(file.filename)
+    address = html_tool.normalise_url(url)
+    if not has_file and not address:
+        raise HTTPException(400, "Upload an HTML file or enter a web address")
+    job = Job()
+
+    async def work():
+        if has_file:
+            source: Path | str = await job.save_document(file, html_tool.EXTENSIONS)
+            label, name = file.filename or "File", stem(file.filename, "page")
+        else:
+            source, label = address, address
+            name = re.sub(r"[^\w.-]+", "-", urlsplit(address).netloc or "page").strip("-")
+        out = job.path("page.pdf")
+        await run_in_threadpool(
+            html_tool.html_to_pdf, source, label, out, page_size, orientation, margin, screen
+        )
+        return job.respond(out, f"{name or 'page'}.pdf", "application/pdf")
+
+    return await _run(job, work())
+
+
+async def _to_office(file: UploadFile, pages: str, suffix: str, media_type: str, convert):
+    job = Job()
+
+    async def work():
+        src = await job.save_pdf(file)
+        out = job.path("converted" + suffix)
+        await run_in_threadpool(convert, src, file.filename or "File", out, job.dir, pages)
+        return job.respond(out, f"{stem(file.filename)}{suffix}", media_type)
+
+    return await _run(job, work())
+
+
+@app.post("/api/pdf-to-word", response_class=FileResponse)
+async def pdf_to_word(file: OneFile, pages: Pages = "") -> FileResponse:
+    """Convert a PDF to an editable Word document (.docx)."""
+    return await _to_office(
+        file,
+        pages,
+        ".docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        lambda src, label, out, _, pages: to_office.pdf_to_word(src, label, out, pages),
+    )
+
+
+@app.post("/api/pdf-to-excel", response_class=FileResponse)
+async def pdf_to_excel(file: OneFile, pages: Pages = "") -> FileResponse:
+    """Pull the tables out of a PDF into an Excel workbook, one sheet per page."""
+    return await _to_office(
+        file,
+        pages,
+        ".xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        lambda src, label, out, _, pages: to_office.pdf_to_excel(src, label, out, pages),
+    )
+
+
+@app.post("/api/pdf-to-powerpoint", response_class=FileResponse)
+async def pdf_to_powerpoint(file: OneFile, pages: Pages = "") -> FileResponse:
+    """Turn each page into a PowerPoint slide with editable text."""
+    return await _to_office(
+        file,
+        pages,
+        ".pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        to_office.pdf_to_powerpoint,
+    )
+
+
+@app.post("/api/pdfa", response_class=FileResponse)
+async def pdfa(
+    files: Files,
+    level: Annotated[Literal["1b", "2b", "3b"], Form(description="PDF/A conformance level")] = "2b",
+) -> FileResponse:
+    """Convert to PDF/A, the ISO standard for long term archiving."""
+    return await _each_file(
+        files,
+        f"pdfa-{level}",
+        "pdfa.zip",
+        lambda src, label, out: ocr_tool.pdfa(src, label, out, level),
+    )
+
+
+@app.post("/api/ocr", response_class=FileResponse)
+async def ocr(
+    file: OneFile,
+    languages: Annotated[
+        str, Form(description='Tesseract language codes joined by "+", e.g. "eng+deu"')
+    ] = "eng",
+    mode: Annotated[
+        Literal["skip", "redo", "force"],
+        Form(
+            description="skip: leave pages that already have text; redo: replace an earlier "
+            "OCR layer; force: turn every page into an image and OCR it"
+        ),
+    ] = "skip",
+    deskew: Annotated[bool, Form(description="Straighten crooked scans")] = False,
+    rotate: Annotated[bool, Form(description="Turn sideways or upside-down pages")] = True,
+    pages: Pages = "",
+) -> FileResponse:
+    """Make a scanned PDF searchable and selectable with an invisible text layer."""
+    langs = [code.strip() for code in re.split(r"[+,\s]+", languages) if code.strip()]
+    return await _each_file(
+        [file],
+        "ocr",
+        "ocr.zip",
+        lambda src, label, out: ocr_tool.ocr(src, label, out, langs, mode, deskew, rotate, pages),
+    )
 
 
 if settings.static_dir.is_dir():

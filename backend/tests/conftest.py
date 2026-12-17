@@ -28,8 +28,19 @@ def widths(data: bytes) -> list[int]:
         return [int(p.mediabox[2]) for p in pdf.pages]
 
 
+# Set PDFYARD_TEST_URL (e.g. http://localhost:8080) to run the API tests
+# against a running server, such as the built Docker image.
+REMOTE = os.environ.get("PDFYARD_TEST_URL")
+
+
 @pytest.fixture
 def client():
+    if REMOTE:
+        import httpx2 as httpx
+
+        with httpx.Client(base_url=REMOTE, timeout=300) as c:
+            yield c
+        return
     with TestClient(app) as c:
         yield c
 
@@ -37,5 +48,7 @@ def client():
 @pytest.fixture(autouse=True)
 def no_leftovers():
     yield
+    if REMOTE:
+        return
     leftovers = list(settings.work_dir.glob("job-*"))
     assert leftovers == [], f"scratch folders not cleaned up: {leftovers}"

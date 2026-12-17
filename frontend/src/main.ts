@@ -1,12 +1,12 @@
 import "./style.css";
-import { fetchConfig, submit } from "./api";
+import { serverConfig, submit } from "./api";
 import { formatSize, h } from "./dom";
 import { OPTIONS } from "./options";
-import { TOOLS, type Tool } from "./tools";
+import { GROUPS, PDF, TOOLS, type Tool } from "./tools";
 
 const app = document.getElementById("app")!;
 const limits = { max_upload_mb: 200, max_files: 50 };
-fetchConfig().then((c) => Object.assign(limits, c)).catch(() => {});
+serverConfig.then((c) => Object.assign(limits, c));
 
 function route() {
   const id = location.hash.replace(/^#\/?/, "");
@@ -21,20 +21,27 @@ function home(): HTMLElement {
     { class: "home" },
     h("h1", {}, "Every PDF tool you need, on your own server"),
     h("p", { class: "lead" }, "Merge, split, compress, convert and more. Nothing leaves this server and nothing is kept."),
-    h(
-      "div",
-      { class: "grid" },
-      ...TOOLS.map((t) =>
-        t.endpoint
-          ? h("a", { class: "card", href: `#/${t.id}` }, h("span", { class: "icon" }, t.icon), h("h2", {}, t.name), h("p", {}, t.blurb))
-          : h(
-              "div",
-              { class: "card soon", "aria-disabled": "true" },
-              h("span", { class: "icon" }, t.icon),
-              h("h2", {}, t.name),
-              h("p", {}, t.blurb),
-              h("span", { class: "badge" }, "Coming soon"),
-            ),
+    ...GROUPS.map(([group, title]) =>
+      h(
+        "section",
+        { class: "group" },
+        h("h2", { class: "group-title" }, title),
+        h(
+          "div",
+          { class: "grid" },
+          ...TOOLS.filter((t) => t.group === group).map((t) =>
+            t.endpoint
+              ? h("a", { class: "card", href: `#/${t.id}` }, h("span", { class: "icon" }, t.icon), h("h3", {}, t.name), h("p", {}, t.blurb))
+              : h(
+                  "div",
+                  { class: "card soon", "aria-disabled": "true" },
+                  h("span", { class: "icon" }, t.icon),
+                  h("h3", {}, t.name),
+                  h("p", {}, t.blurb),
+                  h("span", { class: "badge" }, "Coming soon"),
+                ),
+          ),
+        ),
       ),
     ),
   );
@@ -45,16 +52,18 @@ function toolPage(tool: Tool): HTMLElement {
   const options = OPTIONS[tool.id]();
   const list = h("ol", { class: "files" });
   const status = h("div", { class: "status", "aria-live": "polite" });
-  const images = tool.accepts === "image";
-  const noun = images ? "image" : "PDF file";
-  const picker = h("input", { type: "file", accept: images ? "image/*" : "application/pdf,.pdf", multiple: tool.multiple, hidden: true });
+  const kind = tool.accepts ?? PDF;
+  const images = !!kind.images;
+  const picker = h("input", { type: "file", accept: kind.accept, multiple: tool.multiple, hidden: true });
   const action = h("button", { class: "btn primary", type: "button" }, tool.name);
   const resultView = h("figure", { class: "result-preview", hidden: true });
   const workspace = h("div", { class: "workspace", hidden: true }, h("div", { class: "file-col" }, list, options.main, resultView), h("aside", { class: "side" }, options.el, action, status));
   const previews = new Map<File, string>();
 
-  const accepted = (f: File) =>
-    images ? f.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp|tiff?)$/i.test(f.name) : f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+  const accepted = (f: File) => {
+    const name = f.name.toLowerCase();
+    return kind.extensions.some((ext) => name.endsWith(ext)) || (images && f.type.startsWith("image/")) || (kind === PDF && f.type === "application/pdf");
+  };
 
   /** The set of files changed (not just their order). */
   const changed = () => {
@@ -65,7 +74,7 @@ function toolPage(tool: Tool): HTMLElement {
 
   const addFiles = (incoming: FileList | File[]) => {
     const ok = [...incoming].filter(accepted);
-    if (ok.length < incoming.length) showError(images ? "Only images can be added." : "Only PDF files can be added.");
+    if (ok.length < incoming.length) showError(`Only ${kind.plural} can be added here.`);
     else status.replaceChildren();
     const tooBig = ok.find((f) => f.size > limits.max_upload_mb * 1024 * 1024);
     if (tooBig) return showError(`${tooBig.name} is larger than ${limits.max_upload_mb} MB.`);
@@ -77,7 +86,7 @@ function toolPage(tool: Tool): HTMLElement {
   const drop = h(
     "div",
     { class: "dropzone", tabindex: "0", role: "button", onclick: () => picker.click(), onkeydown: (e) => ["Enter", " "].includes((e as KeyboardEvent).key) && picker.click() },
-    h("strong", {}, tool.multiple ? `Choose ${noun}s` : `Choose a ${noun}`),
+    h("strong", {}, tool.multiple ? `Choose ${kind.plural}` : `Choose ${/^([aeiou]|html)/i.test(kind.noun) ? "an" : "a"} ${kind.noun}`),
     h("span", {}, tool.multiple ? "or drop them here" : "or drop it here"),
   );
   for (const target of [drop, workspace]) {
@@ -102,7 +111,7 @@ function toolPage(tool: Tool): HTMLElement {
 
   let dragIndex = -1;
   function render() {
-    workspace.hidden = files.length === 0;
+    workspace.hidden = files.length === 0 && tool.minFiles > 0;
     drop.classList.toggle("compact", files.length > 0);
     list.replaceChildren(
       ...files.map((f, i) => {
@@ -113,7 +122,7 @@ function toolPage(tool: Tool): HTMLElement {
         const item = h(
           "li",
           { draggable: tool.multiple ? "true" : "false" },
-          images ? h("img", { class: "thumb-sm", alt: "", src: previewOf(f) }) : h("span", { class: "doc" }, "PDF"),
+          images ? h("img", { class: "thumb-sm", alt: "", src: previewOf(f) }) : h("span", { class: `doc doc-${kind.badge.toLowerCase()}` }, kind.badge),
           h("span", { class: "name", title: f.name }, f.name),
           h("span", { class: "size" }, formatSize(f.size)),
           tool.multiple && h("button", { class: "icon-btn", type: "button", title: "Move up", disabled: i === 0, onclick: () => move(i - 1) }, "↑"),
@@ -133,9 +142,9 @@ function toolPage(tool: Tool): HTMLElement {
         return item;
       }),
     );
-    if (tool.multiple) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, `+ Add more ${images ? "images" : "files"}`)));
+    if (tool.multiple) list.append(h("li", { class: "add" }, h("button", { class: "btn", type: "button", onclick: () => picker.click() }, `+ Add more ${kind.plural}`)));
     action.disabled = files.length < tool.minFiles;
-    action.title = action.disabled ? `Add at least ${tool.minFiles} files` : "";
+    action.title = action.disabled ? `Add at least ${tool.minFiles} ${tool.minFiles > 1 ? kind.plural : kind.noun}` : "";
   }
 
   /** Render the first page of a PDF result next to the settings. */
