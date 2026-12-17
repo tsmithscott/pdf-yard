@@ -1,0 +1,58 @@
+# Dependabot version updates. Security updates are enabled separately in
+# the repository settings (Code security > Dependabot security updates).
+version: 2
+
+updates:
+  # Backend: FastAPI app and tooling declared in backend/pyproject.toml
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(backend)"
+    groups:
+      backend-minor-patch:
+        update-types: [minor, patch]
+
+  # Frontend: Vite + TypeScript + pdf.js
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(frontend)"
+    groups:
+      frontend-minor-patch:
+        update-types: [minor, patch]
+
+  # Base images in the Dockerfile (node build stage, ubuntu runtime)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "deps(docker)"
+    ignore:
+      # Stay on LTS lines: skip interim Ubuntu releases (e.g. 26.10) and
+      # odd-numbered Node majors. LTS jumps are done by hand.
+      - dependency-name: ubuntu
+        update-types: [version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  # Actions used by .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "deps(ci)"
+    groups:
+      github-actions:
+        patterns: ["*"]
