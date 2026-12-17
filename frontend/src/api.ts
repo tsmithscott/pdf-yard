@@ -45,7 +45,13 @@ export function submit(
   });
 }
 
-export async function fetchConfig(): Promise<{ max_upload_mb: number; max_files: number }> {
-  const r = await fetch("/api/config");
-  return r.json();
+export interface ServerConfig {
+  max_upload_mb: number;
+  max_files: number;
+  ocr_languages: string[];
 }
+
+/** Server limits and capabilities, fetched once. */
+export const serverConfig: Promise<ServerConfig> = fetch("/api/config")
+  .then((r) => r.json())
+  .catch(() => ({ max_upload_mb: 200, max_files: 50, ocr_languages: ["eng"] }));

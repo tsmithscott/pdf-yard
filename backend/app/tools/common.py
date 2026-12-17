@@ -36,21 +36,30 @@ def select_pages(spec: str, count: int) -> list[int]:
     return parse_pages(spec, count) if spec.strip() else list(range(count))
 
 
-def run(args: list[str | Path], label: str, what: str) -> subprocess.CompletedProcess:
-    """Run an external tool, turning failures into a readable 400/500."""
+def run(
+    args: list[str | Path],
+    label: str,
+    what: str,
+    timeout: int = COMMAND_TIMEOUT,
+    env: dict[str, str] | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess:
+    """Run an external tool, turning failures into a readable 400/500.
+    With check=False a non-zero exit is returned for the caller to explain."""
     try:
         result = subprocess.run(
             [str(a) for a in args],
             capture_output=True,
             text=True,
-            timeout=COMMAND_TIMEOUT,
+            timeout=timeout,
             check=False,
+            env=env,
         )
     except FileNotFoundError as e:
         raise HTTPException(500, f"{args[0]} is not installed on this server") from e
     except subprocess.TimeoutExpired as e:
         raise HTTPException(504, f"{what} took too long on {label}") from e
-    if result.returncode != 0:
+    if check and result.returncode != 0:
         raise HTTPException(400, f"{what} failed on {label}")
     return result
 

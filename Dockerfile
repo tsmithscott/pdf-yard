@@ -9,8 +9,8 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- Runtime ----
-# Ubuntu rather than python:*-slim: later stages need LibreOffice and Tesseract,
-# and Ubuntu's archive carries current builds of those, Ghostscript and Poppler.
+# Ubuntu rather than python:*-slim: Ubuntu's archive carries current builds of
+# LibreOffice, Tesseract, Ghostscript and Poppler.
 FROM ubuntu:26.04
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -20,10 +20,23 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PDFYARD_STATIC_DIR=/app/static \
     PDFYARD_WORK_DIR=/tmp/pdfyard
 
-# ghostscript: compress, auto-crop, repair fallback. poppler-utils: PDF to images.
+# Tesseract language packs for OCR, as Tesseract codes (see
+# https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html).
+# Build your own image with more: docker build --build-arg OCR_LANGUAGES="eng jpn" .
+ARG OCR_LANGUAGES="eng deu fra spa ita por nld pol"
+
+# ghostscript: compress, auto-crop, repair, PDF/A. poppler-utils: PDF to images.
+# LibreOffice (no GUI): Office to PDF. Tesseract: OCR. Pango: HTML to PDF.
+# The fonts are metric-compatible stand-ins for Arial, Times, Calibri and
+# Cambria, so converted Office files keep their layout.
 # qpdf ships inside the pikepdf wheel.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-venv ghostscript poppler-utils \
+ && apt-get install -y --no-install-recommends \
+      python3 python3-venv ghostscript poppler-utils \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      tesseract-ocr $(for l in $OCR_LANGUAGES; do printf 'tesseract-ocr-%s ' "$l"; done) \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+      fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea \
  && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/venv \
  && useradd --create-home --uid 10001 pdfyard

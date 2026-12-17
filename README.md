@@ -18,8 +18,15 @@ Free, self-hostable PDF tools. One Docker image, no accounts, no tracking. Uploa
 | Repair | Rebuild broken cross-reference tables; falls back to re-rendering with Ghostscript |
 | PDF to images | Render pages to JPG/PNG at 72/150/300 dpi, or extract embedded images losslessly |
 | Images to PDF | JPG, PNG, WebP, GIF, BMP, TIFF; fit to image, A4 or Letter; JPGs embedded without re-encoding |
+| Word / Excel / PowerPoint to PDF | DOCX, DOC, ODT, RTF, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP via LibreOffice; batch to a zip; optional one page per sheet |
+| HTML to PDF | An HTML file or a web address, rendered by WeasyPrint (no JavaScript); page size, orientation, margins |
+| PDF to Word | Reflowed, editable paragraphs keeping fonts, sizes, bold/italic and colour; ruled tables become Word tables; pictures kept |
+| PDF to Excel | One sheet per page with the tables found on it; numbers and percentages become real numbers |
+| PDF to PowerPoint | One slide per page: the page artwork as background, every line of text as an editable text box |
+| PDF to PDF/A | PDF/A-1b, 2b or 3b via OCRmyPDF (pikepdf, falling back to Ghostscript) |
+| OCR | Searchable text layer with Tesseract via OCRmyPDF; several languages at once, skip/redo/force, deskew, auto-rotate |
 
-**Coming next:** Office conversion, PDF/A, OCR, edit, sign, redact and compare.
+**Coming next:** edit, sign, redact and compare.
 
 ## Run it
 
@@ -34,12 +41,16 @@ Then open http://localhost:8080. A [docker-compose.yml](docker-compose.yml) is i
 | `PDFYARD_MAX_UPLOAD_MB` | `200` | Largest single upload |
 | `PDFYARD_MAX_FILES` | `50` | Most files in one request |
 | `PDFYARD_WORK_DIR` | `/tmp/pdfyard` | Scratch space (mount a tmpfs here to keep files off disk) |
+| `PDFYARD_ALLOW_PRIVATE_URLS` | `false` | Let HTML to PDF fetch pages and assets on private networks (LAN, localhost). Off so the server can't be used to probe them |
+| `PDFYARD_OCR_JOBS` | up to 4 | CPU cores one OCR or PDF/A job may use |
+
+The image ships Tesseract language packs for English, German, French, Spanish, Italian, Portuguese, Dutch and Polish. For others, build your own image with `docker build --build-arg OCR_LANGUAGES="eng jpn chi_sim" .`
 
 API docs are served at `/api/docs`.
 
 ## Develop
 
-Backend (Python 3.12+, FastAPI, pikepdf/qpdf). Ghostscript and Poppler (`poppler-utils`) must be on the PATH for compress, auto-crop, repair and PDF to images; tests that need them are skipped without them.
+Backend (Python 3.12+, FastAPI, pikepdf/qpdf). Ghostscript and Poppler (`poppler-utils`) must be on the PATH for compress, auto-crop, repair and PDF to images; LibreOffice (`soffice`) for Office to PDF; Tesseract for OCR; Pango for HTML to PDF. Tests that need a missing program are skipped.
 
 ```sh
 cd backend
@@ -48,6 +59,8 @@ pip install -e ".[dev]"
 pytest
 uvicorn app.main:app --reload --port 8000
 ```
+
+To run the API tests against a running server instead, such as the built image: `PDFYARD_TEST_URL=http://localhost:8080 pytest`.
 
 Frontend (TypeScript + Vite, no framework; pdf.js renders page thumbnails and is loaded only on the pages that use it):
 
@@ -67,7 +80,7 @@ backend/app/jobs.py      per-request scratch folders and cleanup
 backend/app/pages.py     page range parsing ("1-3, 5, 8-")
 backend/app/tools/       one module per PDF tool
 frontend/src/            tool grid, upload UI, per-tool options, pdf.js page views
-Dockerfile               builds the frontend, then the Ubuntu runtime (Python, Ghostscript, Poppler)
+Dockerfile               builds the frontend, then the Ubuntu runtime (Python, Ghostscript, Poppler, LibreOffice, Tesseract)
 .github/workflows/ci.yml lint, test, build; publishes to GHCR from main and v* tags
 ```
 
