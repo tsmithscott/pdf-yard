@@ -172,6 +172,7 @@ function toolPage(tool: Tool): HTMLElement {
     status.replaceChildren(h("p", { class: "error" }, message));
   }
 
+  let resultUrl = "";
   action.addEventListener("click", async () => {
     const problem = options.validate?.();
     if (problem) return showError(problem);
@@ -190,7 +191,8 @@ function toolPage(tool: Tool): HTMLElement {
           bar.removeAttribute("value");
         }
       });
-      const url = URL.createObjectURL(result.blob);
+      if (resultUrl) URL.revokeObjectURL(resultUrl); // free the previous result's memory
+      const url = (resultUrl = URL.createObjectURL(result.blob));
       const link = h("a", { class: "btn primary", href: url, download: result.filename }, `Download ${result.filename}`);
       const before = files.reduce((n, f) => n + f.size, 0);
       const saved = tool.showSavings && result.blob.size < before ? Math.round((1 - result.blob.size / before) * 100) : 0;

@@ -20,7 +20,7 @@ from pathlib import Path
 import pdfplumber
 from fastapi import HTTPException
 
-from .common import ghostscript, open_pdf, run, select_pages
+from .common import ghostscript, open_pdf, render_dpi, run, select_pages
 
 PT_TO_EMU = 12700
 STYLE_KEYS = ("bold", "italic", "size", "color", "font")
@@ -241,10 +241,11 @@ def _page_blocks(page) -> list[Block]:
     return blocks
 
 
-def _open(src: Path, label: str):
+def _open(src: Path, label: str, dpis: dict[int, int] | None = None):
     # Check password and damage with pikepdf first for the usual clear messages.
-    with open_pdf(src, label):
-        pass
+    with open_pdf(src, label) as pdf:
+        if dpis is not None:  # background resolution per page, capped for huge pages
+            dpis.update({i: render_dpi(page, 150) for i, page in enumerate(pdf.pages)})
     try:
         return pdfplumber.open(src)
     except Exception as e:
@@ -470,7 +471,8 @@ def pdf_to_powerpoint(src: Path, label: str, out: Path, workdir: Path, pages: st
     from pptx.dml.color import RGBColor
     from pptx.util import Emu, Pt
 
-    with _open(src, label) as pdf:
+    dpis: dict[int, int] = {}
+    with _open(src, label, dpis) as pdf:
         indexes = select_pages(pages, len(pdf.pages))
         sizes = [(float(pdf.pages[i].width), float(pdf.pages[i].height)) for i in indexes]
         page_lines = [_lines(pdf.pages[i], []) for i in indexes]
@@ -482,7 +484,7 @@ def pdf_to_powerpoint(src: Path, label: str, out: Path, workdir: Path, pages: st
         run(
             ghostscript(
                 "-sDEVICE=png16m",
-                "-r150",
+                f"-r{dpis[i]}",
                 "-dFILTERTEXT",
                 "-dTextAlphaBits=4",
                 "-dGraphicsAlphaBits=4",

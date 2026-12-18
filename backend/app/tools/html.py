@@ -20,6 +20,9 @@ EXTENSIONS = {".html", ".htm", ".xhtml"}
 PAGE_SIZES = {"a4": "A4", "letter": "letter", "a3": "A3", "legal": "legal"}
 MARGINS = {"none": "0", "small": "10mm", "big": "25mm"}
 RENDER_TIMEOUT = 180
+# Address space the rendering process may use, so a huge or hostile page fails
+# on its own instead of pushing the whole container out of memory.
+RENDER_MEMORY = 2 * 1024**3
 
 
 class BlockedURL(ValueError):
@@ -29,7 +32,11 @@ class BlockedURL(ValueError):
 def check_url(url: str, allow_private: bool) -> None:
     """Only http(s) to public addresses, unless private ones are allowed.
     Called for the page and for every image, stylesheet and redirect it pulls in."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as e:  # e.g. a port that isn't a number or is out of range
+        raise BlockedURL(f"{url[:80]} is not a valid web address") from e
     if parts.scheme == "data":
         return
     if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -37,9 +44,9 @@ def check_url(url: str, allow_private: bool) -> None:
     if allow_private:
         return
     try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
-    except socket.gaierror as e:
-        raise BlockedURL(f"Could not find {parts.hostname}") from e
+        infos = socket.getaddrinfo(parts.hostname, port or 443, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError) as e:  # unknown host, or a name DNS can't encode
+        raise BlockedURL(f"Could not find {parts.hostname[:80]}") from e
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
@@ -125,12 +132,24 @@ def _render(job: dict) -> None:
     doc.write_pdf(job["out"], stylesheets=[CSS(string=job["css"])])
 
 
+def _limit_memory() -> None:
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (RENDER_MEMORY, RENDER_MEMORY))
+    except (ImportError, ValueError, OSError):
+        pass  # not supported here; the timeout still applies
+
+
 if __name__ == "__main__":
     job = json.loads(sys.argv[1])
+    _limit_memory()
     try:
         _render(job)
     except BlockedURL as e:
         text = str(e)
+    except MemoryError:
+        text = "The page is too large to convert"
     except (OSError, ValueError) as e:  # URLError, HTTPError and timeouts are OSErrors
         text = "The page could not be converted"
         if job["is_url"]:

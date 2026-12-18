@@ -12,7 +12,7 @@ def parse_layout(raw: str) -> list[dict]:
     "page" is 1-based; null inserts a blank page. "rotate" is clockwise degrees."""
     try:
         items = json.loads(raw)
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, RecursionError) as e:
         raise HTTPException(400, "Page layout is not valid JSON") from e
     if not isinstance(items, list) or not items:
         raise HTTPException(400, "The result needs at least one page")
@@ -49,5 +49,6 @@ def organize(src_path: Path, label: str, out: Path, layout: list[dict]) -> None:
                     size = size[::-1]
                 dst.pages.append(page)  # repeats become separate page objects
             if item["rotate"]:
-                dst.pages[-1].rotate(item["rotate"], relative=True)
+                added = dst.pages[-1]
+                added.obj.Rotate = (page_rotation(added) + item["rotate"]) % 360
         dst.save(out)

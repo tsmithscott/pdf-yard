@@ -19,7 +19,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
 
-from .common import open_pdf, run
+from .common import open_pdf, render_dpi, run
 
 RENDER_DPI = 100
 CELL = 10  # px; changed pixels are grouped into cells of this size
@@ -62,9 +62,9 @@ def _words(path: Path) -> tuple[list[Word], list[PageInfo]]:
     return words, pages
 
 
-def _render(path: Path, label: str, prefix: Path, pages: list[PageInfo]) -> None:
+def _render(path: Path, label: str, prefix: Path, pages: list[PageInfo], dpi: int) -> None:
     run(
-        ["pdftoppm", "-r", RENDER_DPI, "-cropbox", "-jpeg", "-jpegopt", "quality=80", path, prefix],
+        ["pdftoppm", "-r", dpi, "-cropbox", "-jpeg", "-jpegopt", "quality=80", path, prefix],
         label,
         "Rendering pages",
     )
@@ -110,13 +110,15 @@ def _visual_boxes(a: Path, b: Path) -> list[tuple[float, float, float, float]]:
 
 
 def compare(a: Path, a_name: str, b: Path, b_name: str, out: Path, workdir: Path) -> dict:
+    dpi = RENDER_DPI
     for path, label in ((a, a_name), (b, b_name)):
-        with open_pdf(path, label):
-            pass
+        with open_pdf(path, label) as pdf:
+            # One resolution for the whole report, low enough for the largest page.
+            dpi = min([dpi, *(render_dpi(page, RENDER_DPI) for page in pdf.pages)])
     words_a, pages_a = _words(a)
     words_b, pages_b = _words(b)
-    _render(a, a_name, workdir / "a", pages_a)
-    _render(b, b_name, workdir / "b", pages_b)
+    _render(a, a_name, workdir / "a", pages_a, dpi)
+    _render(b, b_name, workdir / "b", pages_b, dpi)
 
     removed: list[Word] = []
     added: list[Word] = []

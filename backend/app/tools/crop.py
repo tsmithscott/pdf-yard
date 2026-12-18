@@ -4,7 +4,7 @@ from pathlib import Path
 import pikepdf
 from fastapi import HTTPException
 
-from .common import ghostscript, open_pdf, page_rotation, run, select_pages, visible_box
+from .common import finite, ghostscript, open_pdf, page_rotation, run, select_pages, visible_box
 
 MM = 72 / 25.4
 BBOX = re.compile(r"%%HiResBoundingBox:\s*([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)")
@@ -74,6 +74,9 @@ def crop(
     """
     if mode not in ("margins", "auto"):
         raise HTTPException(400, f"Unknown crop mode '{mode}'")
+    top, right, bottom, left, padding = (
+        finite("Margins", v) for v in (top, right, bottom, left, padding)
+    )
     if min(top, right, bottom, left, padding) < 0:
         raise HTTPException(400, "Margins cannot be negative")
 

@@ -20,7 +20,7 @@ def parse_ranges(spec: str, page_count: int) -> list[list[int]]:
             start = end = _num(part, part)
         if start < 1 or end > page_count or start > end:
             raise PageSpecError(
-                f"Range '{part}' is outside the document (it has {page_count} pages)"
+                f"Range '{part[:40]}' is outside the document (it has {page_count} pages)"
             )
         ranges.append(list(range(start - 1, end)))
     if not ranges:
@@ -34,6 +34,7 @@ def parse_pages(spec: str, page_count: int) -> list[int]:
 
 
 def _num(text: str, part: str) -> int:
-    if not text.isdigit():
-        raise PageSpecError(f"'{part}' is not a valid page range")
-    return int(text)
+    if not (text.isascii() and text.isdigit()):
+        raise PageSpecError(f"'{part[:40]}' is not a valid page range")
+    # A page number longer than this can't exist, and int() refuses very long ones.
+    return int(text) if len(text) <= 9 else 10**9

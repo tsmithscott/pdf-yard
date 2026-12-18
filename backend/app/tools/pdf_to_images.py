@@ -4,7 +4,7 @@ import pikepdf
 from fastapi import HTTPException
 from pikepdf import PdfImage
 
-from .common import open_pdf, run, select_pages
+from .common import open_pdf, render_dpi, run, select_pages
 
 
 def pdf_to_images(
@@ -32,14 +32,18 @@ def pdf_to_images(
         width = len(str(len(pdf.pages)))
         if mode == "extract":
             return _extract(pdf, indexes, name, workdir, width)
+        # Very large pages get a lower resolution rather than running out of memory.
+        resolutions = {i: render_dpi(pdf.pages[i], dpi) for i in indexes}
 
     outputs = []
     for i in indexes:
         prefix = workdir / f"page-{i + 1:05d}"
-        args = ["pdftoppm", "-f", i + 1, "-l", i + 1, "-singlefile", "-r", dpi]
+        args = ["pdftoppm", "-f", i + 1, "-l", i + 1, "-singlefile", "-r", resolutions[i]]
         args += ["-jpeg", "-jpegopt", "quality=90"] if fmt == "jpg" else ["-png"]
         run([*args, src, prefix], label, "Rendering pages")
         rendered = prefix.with_suffix(".jpg" if fmt == "jpg" else ".png")
+        if not rendered.is_file() or rendered.stat().st_size == 0:
+            raise HTTPException(400, f"Page {i + 1} of {label} could not be rendered")
         outputs.append((rendered, f"{name}-page-{i + 1:0{width}d}.{fmt}"))
     return outputs
 
