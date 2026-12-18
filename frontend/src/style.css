@@ -63,7 +63,7 @@ a.card:hover, a.card:focus-visible { transform: translateY(-2px); border-color: 
 @media (max-width: 760px) { .workspace { grid-template-columns: 1fr; } }
 .files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .files li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
-.files li[draggable="true"] { cursor: grab; }
+.files li.sortable { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .files li.add { justify-content: center; border-style: dashed; background: transparent; }
 .files .doc { font-size: 0.7rem; font-weight: 700; padding: 6px 5px; border-radius: 4px; background: var(--danger); color: #fff; }
 .files .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -126,8 +126,7 @@ details[open] summary { margin-bottom: 10px; }
 
 .page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 16px; }
 .page-grid > p { grid-column: 1 / -1; }
-.page-card { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; cursor: grab; }
-.page-card.dragging { opacity: 0.4; }
+.page-card { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .page-card:hover { border-color: var(--accent); }
 .page-card .thumb { width: 130px; height: 150px; display: grid; place-items: center; }
 .page-card .thumb > * { max-width: 100%; max-height: 100%; transition: transform 0.15s; box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); background: #fff; }
@@ -232,3 +231,12 @@ textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--border); bo
 .legend .visual::before { border: 2px dashed #f28c0d; }
 .result-preview canvas + canvas { margin-top: 4px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+
+/* Drag to reorder (sortable.ts) */
+.sort-active, .sort-active * { cursor: grabbing !important; }
+.sort-placeholder { background: var(--accent-soft) !important; border: 2px dashed var(--accent) !important; box-shadow: none !important; }
+.sort-placeholder > * { visibility: hidden; }
+.sort-ghost { border-color: var(--accent) !important; box-shadow: 0 12px 28px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.12); opacity: 0.96; scale: 1.04; transition: scale 0.15s ease; }
+.sort-ghost.settling { scale: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+.sorting .page-card:hover { border-color: var(--border); }
+@media (prefers-reduced-motion: reduce) { .sort-ghost { scale: 1; transition: none; } }

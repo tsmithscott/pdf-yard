@@ -1,6 +1,7 @@
 /** Page-level views built on pdf.js thumbnails: the Organize page grid and the Crop preview. */
 import { h } from "./dom";
 import { openPreview, type Preview } from "./preview";
+import { sortable } from "./sortable";
 
 /** Rotate a thumbnail, shrinking it when sideways so it still fits its square-ish slot. */
 const turn = (deg: number) => `rotate(${deg}deg)${deg % 180 ? " scale(0.75)" : ""}`;
@@ -26,7 +27,14 @@ export function pageGrid(): PageGrid {
   let thumbs = new Map<number, string>();
   let nextKey = 0;
   let generation = 0;
-  let dragKey = -1;
+
+  sortable(el, {
+    items: ".page-card",
+    onReorder(from, to) {
+      items.splice(to, 0, ...items.splice(from, 1));
+      render();
+    },
+  });
 
   const fresh = (count: number) => Array.from({ length: count }, (_, i): Item => ({ key: nextKey++, page: i, rotate: 0 }));
 
@@ -41,7 +49,7 @@ export function pageGrid(): PageGrid {
     const act = (title: string, label: string, fn: () => void) => h("button", { class: "icon-btn", type: "button", title, "aria-label": title, onclick: fn }, label);
     const node = h(
       "figure",
-      { class: "page-card", draggable: "true", "data-key": String(item.key) },
+      { class: "page-card", "data-key": String(item.key) },
       thumb,
       h("figcaption", {}, item.page === null ? "Blank" : `Page ${item.page + 1}`),
       h(
@@ -53,27 +61,6 @@ export function pageGrid(): PageGrid {
         act("Delete", "✕", () => (items.splice(index, 1), render())),
       ),
     );
-    node.addEventListener("dragstart", (e) => {
-      dragKey = item.key;
-      (e as DragEvent).dataTransfer?.setData("text/plain", String(item.key));
-      node.classList.add("dragging");
-    });
-    node.addEventListener("dragend", () => node.classList.remove("dragging"));
-    node.addEventListener("dragover", (e) => {
-      if (dragKey < 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-    });
-    node.addEventListener("drop", (e) => {
-      if (dragKey < 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const from = items.findIndex((i) => i.key === dragKey);
-      const [moved] = items.splice(from, 1);
-      items.splice(items.indexOf(item) + (from <= index ? 1 : 0), 0, moved);
-      dragKey = -1;
-      render();
-    });
     return node;
   }
 
