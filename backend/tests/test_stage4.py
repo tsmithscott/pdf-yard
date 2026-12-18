@@ -190,6 +190,182 @@ def test_redact_removes_text_for_good(client):
     )
 
 
+def _all_text(data: bytes) -> bytes:
+    """Every object of a PDF with streams decoded, to search for leftovers."""
+    out = io.BytesIO()
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        pdf.save(
+            out,
+            compress_streams=False,
+            stream_decode_level=pikepdf.StreamDecodeLevel.all,
+            object_stream_mode=pikepdf.ObjectStreamMode.disable,
+        )
+    return out.getvalue()
+
+
+@needs_poppler
+def test_redact_leaves_nothing_reachable_from_elsewhere(client):
+    """Bookmarks, links, named destinations, the structure tree and form
+    fields all point at the page; none of them may keep its old content."""
+    from pikepdf import Array, Dictionary, Name, String
+
+    pdf = pikepdf.open(io.BytesIO(text_pdf("Account SECRET_CONTENT", "Public page")))
+    p1, p2, root = pdf.pages[0].obj, pdf.pages[1].obj, pdf.Root
+    outlines = pdf.make_indirect(Dictionary(Type=Name.Outlines, Count=1))
+    item = pdf.make_indirect(
+        Dictionary(Title=String("Chapter"), Parent=outlines, Dest=Array([p1, Name.Fit]))
+    )
+    outlines.First = outlines.Last = item
+    root.Outlines = outlines
+    root.Names = Dictionary(Dests=Dictionary(Names=Array([String("start"), Array([p1, Name.Fit])])))
+    elem = pdf.make_indirect(
+        Dictionary(Type=Name.StructElem, S=Name.P, Pg=p1, Alt=String("SECRET_ALT"), K=0)
+    )
+    root.StructTreeRoot = pdf.make_indirect(Dictionary(Type=Name.StructTreeRoot, K=Array([elem])))
+    root.MarkInfo = Dictionary(Marked=True)
+    widget = pdf.make_indirect(
+        Dictionary(
+            Type=Name.Annot,
+            Subtype=Name.Widget,
+            FT=Name.Tx,
+            T=String("acct"),
+            V=String("SECRET_FIELD"),
+            Rect=Array([10, 10, 100, 30]),
+            P=p1,
+        )
+    )
+    comment = pdf.make_indirect(
+        Dictionary(
+            Type=Name.Annot,
+            Subtype=Name.Text,
+            Contents=String("SECRET_NOTE"),
+            Rect=Array([0, 0, 9, 9]),
+        )
+    )
+    reply = pdf.make_indirect(
+        Dictionary(
+            Type=Name.Annot,
+            Subtype=Name.Text,
+            IRT=comment,
+            Contents=String("ok"),
+            Rect=Array([0, 0, 9, 9]),
+        )
+    )
+    keep = pdf.make_indirect(
+        Dictionary(
+            Type=Name.Annot,
+            Subtype=Name.Widget,
+            FT=Name.Tx,
+            T=String("name"),
+            V=String("Visible value"),
+            Rect=Array([10, 10, 100, 30]),
+            P=p2,
+        )
+    )
+    p1.Annots = Array([widget, comment])
+    link = pdf.make_indirect(
+        Dictionary(
+            Type=Name.Annot,
+            Subtype=Name.Link,
+            Rect=Array([0, 0, 50, 50]),
+            Dest=Array([p1, Name.Fit]),
+        )
+    )
+    p2.Annots = Array([link, reply, keep])
+    root.AcroForm = Dictionary(Fields=Array([widget, keep]))
+    buf = io.BytesIO()
+    pdf.save(buf)
+
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", buf.getvalue(), "application/pdf")},
+        data={
+            "boxes": json.dumps([{"page": 1, "x": 0.05, "y": 0.1, "w": 0.8, "h": 0.1}]),
+            "dpi": "150",
+        },
+    )
+    assert r.status_code == 200, r.text
+    everything = _all_text(r.content)
+    for secret in (b"SECRET_CONTENT", b"SECRET_ALT", b"SECRET_FIELD", b"SECRET_NOTE"):
+        assert secret not in everything
+    with pikepdf.open(io.BytesIO(r.content)) as out:
+        page1 = out.pages[0].obj
+        # The bookmark and the link still lead to the (rebuilt) first page.
+        assert out.Root.Outlines.First.Dest[0].objgen == page1.objgen
+        assert out.pages[1].obj.Annots[0].Dest[0].objgen == page1.objgen
+        # The field on the untouched page survives.
+        assert [str(f.T) for f in out.Root.AcroForm.Fields] == ["name"]
+
+
+@needs_poppler
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+def test_redact_find_on_cropped_rotated_pages(client, rotate):
+    """Search boxes must land on the text whatever the page's crop box,
+    media box origin and rotation, or the text is left showing."""
+    pdf = pikepdf.open(io.BytesIO(text_pdf("SECRETWORD")))
+    page = pdf.pages[0]
+    page.mediabox = [20, 10, 400, 300]
+    page.cropbox = [30, 100, 380, 290]
+    page.rotate(rotate, relative=False)
+    buf = io.BytesIO()
+    pdf.save(buf)
+    data = buf.getvalue()
+    found = client.post(
+        "/api/redact/find",
+        files={"file": ("doc.pdf", data, "application/pdf")},
+        data={"terms": "secretword"},
+    ).json()["matches"]
+    assert len(found) == 1
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", data, "application/pdf")},
+        data={"boxes": json.dumps(found), "dpi": "150"},
+    )
+    assert r.status_code == 200, r.text
+    img = render(r.content).convert("L")
+    w, h = img.size
+    m = found[0]
+    box = (m["x"] * w - 2, m["y"] * h - 2, (m["x"] + m["w"]) * w + 2, (m["y"] + m["h"]) * h + 2)
+    stray = [
+        (x, y)
+        for y in range(h)
+        for x in range(w)
+        if img.getpixel((x, y)) < 200 and not (box[0] <= x <= box[2] and box[1] <= y <= box[3])
+    ]
+    assert not stray  # the only dark pixels are the redaction box
+
+
+@needs_poppler
+def test_redact_huge_page_is_capped(client):
+    """A 200-inch page at 300 dpi would be 3.6 gigapixels; it must still come
+    back redacted at the page's size, just at a lower resolution."""
+    pdf = pikepdf.open(io.BytesIO(text_pdf("SECRET_BIG")))
+    pdf.pages[0].mediabox = [0, 0, 14400, 14400]
+    buf = io.BytesIO()
+    pdf.save(buf)
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", buf.getvalue(), "application/pdf")},
+        data={"boxes": json.dumps([{"page": 1, "x": 0, "y": 0, "w": 0.1, "h": 0.1}]), "dpi": "300"},
+    )
+    assert r.status_code == 200, r.text
+    assert b"SECRET_BIG" not in _all_text(r.content)
+    with pikepdf.open(io.BytesIO(r.content)) as out:
+        assert [float(v) for v in out.pages[0].mediabox] == [0, 0, 14400, 14400]
+        # Uncapped, pdftoppm gave up and the page came back as a 1x1 image.
+        (image,) = out.pages[0].get_images().values()
+        assert 5000 < image.Width <= 7071
+
+
+def test_redact_rejects_deeply_nested_boxes(client):
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", text_pdf("x"), "application/pdf")},
+        data={"boxes": "[" * 100_000 + "]" * 100_000},
+    )
+    assert r.status_code == 400
+
+
 def test_redact_needs_boxes(client):
     r = client.post(
         "/api/redact",
