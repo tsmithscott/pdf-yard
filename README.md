@@ -18,7 +18,7 @@ Everything below runs on your server. PDFYard has no accounts, keeps no files an
 | Repair | Rebuild broken cross-reference tables; falls back to re-rendering with Ghostscript |
 | PDF to images | Render pages to JPG/PNG at 72/150/300 dpi, or extract embedded images losslessly |
 | Images to PDF | JPG, PNG, WebP, GIF, BMP, TIFF; fit to image, A4 or Letter; JPGs embedded without re-encoding |
-| Word / Excel / PowerPoint to PDF | DOCX, DOC, ODT, RTF, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP via LibreOffice; batch to a zip; optional one page per sheet |
+| Word / Excel / PowerPoint to PDF | DOCX, DOC, ODT, RTF, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP via LibreOffice; batch to a zip; sheets fit the page width; optional one page per sheet |
 | HTML to PDF | An HTML file or a web address, rendered by WeasyPrint (no JavaScript); page size, orientation, margins |
 | PDF to Word | Reflowed, editable paragraphs keeping fonts, sizes, bold/italic and colour; ruled tables become Word tables; pictures kept |
 | PDF to Excel | One sheet per page with the tables found on it; numbers and percentages become real numbers |

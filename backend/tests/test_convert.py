@@ -146,6 +146,55 @@ def test_spreadsheet_one_page_per_sheet(client):
     assert len(pikepdf.open(io.BytesIO(r.content)).pages) == 2
 
 
+def wide_xlsx(fit_to_width: int = 0) -> bytes:
+    """Fourteen columns with long headings, more than a portrait page holds."""
+    wb = Workbook()
+    ws = wb.active
+    ws.append([f"Quarterly forecast heading {i}" for i in range(14)])
+    for r in range(20):
+        ws.append([f"Row {r} value {i}" for i in range(14)])
+    if fit_to_width:
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = fit_to_width, 0
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@needs_office
+def test_spreadsheet_fits_page_width(client):
+    r = client.post(
+        "/api/office-to-pdf",
+        files=[("files", ("wide.xlsx", wide_xlsx(), "application/octet-stream"))],
+    )
+    assert r.status_code == 200, r.text
+    with pikepdf.open(io.BytesIO(r.content)) as pdf:
+        assert len(pdf.pages) == 1  # not split across pages by column
+        box = pdf.pages[0].mediabox
+        assert box[2] > box[3]  # turned to landscape
+    # Each heading ends before the next column starts: widened, not cut off.
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(r.content)) as pdf:
+        words = pdf.pages[0].extract_words()
+    top = min(w["top"] for w in words)
+    heading = sorted((w for w in words if abs(w["top"] - top) < 1), key=lambda w: w["x0"])
+    starts = [w["x0"] for w in heading if w["text"] == "Quarterly"]
+    ends = [w["x1"] for w in heading if w["text"].isdigit()]
+    assert len(starts) == len(ends) == 14
+    assert all(end <= start for end, start in zip(ends, starts[1:], strict=False))
+
+
+@needs_office
+def test_spreadsheet_keeps_author_scaling(client):
+    r = client.post(
+        "/api/office-to-pdf",
+        files=[("files", ("wide.xlsx", wide_xlsx(fit_to_width=2), "application/octet-stream"))],
+    )
+    assert r.status_code == 200, r.text
+    assert len(pikepdf.open(io.BytesIO(r.content)).pages) == 2
+
+
 def test_office_rejects_other_types(client):
     r = client.post("/api/office-to-pdf", files=[("files", ("x.exe", b"MZ", "x"))])
     assert r.status_code == 400
