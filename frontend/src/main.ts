@@ -2,6 +2,7 @@ import "./style.css";
 import { serverConfig, submit } from "./api";
 import { formatSize, h } from "./dom";
 import { OPTIONS } from "./options";
+import { sortable } from "./sortable";
 import { GROUPS, PDF, TOOLS, type Tool } from "./tools";
 
 const app = document.getElementById("app")!;
@@ -51,6 +52,14 @@ function toolPage(tool: Tool): HTMLElement {
   let files: File[] = [];
   const options = OPTIONS[tool.id]();
   const list = h("ol", { class: "files" });
+  if (tool.multiple)
+    sortable(list, {
+      items: "li.sortable",
+      onReorder(from, to) {
+        files.splice(to, 0, ...files.splice(from, 1));
+        render();
+      },
+    });
   const status = h("div", { class: "status", "aria-live": "polite" });
   const kind = tool.accepts ?? PDF;
   const images = !!kind.images;
@@ -109,7 +118,6 @@ function toolPage(tool: Tool): HTMLElement {
     picker.value = "";
   });
 
-  let dragIndex = -1;
   function render() {
     workspace.hidden = files.length === 0 && tool.minFiles > 0;
     drop.classList.toggle("compact", files.length > 0);
@@ -121,7 +129,7 @@ function toolPage(tool: Tool): HTMLElement {
         };
         const item = h(
           "li",
-          { draggable: tool.multiple ? "true" : "false" },
+          { class: tool.multiple ? "sortable" : "" },
           images ? h("img", { class: "thumb-sm", alt: "", src: previewOf(f) }) : h("span", { class: `doc doc-${kind.badge.toLowerCase()}` }, kind.badge),
           tool.fileLabels?.[i] ? h("span", { class: `file-label file-label-${i}` }, tool.fileLabels[i]) : null,
           h("span", { class: "name", title: f.name }, f.name),
@@ -130,16 +138,6 @@ function toolPage(tool: Tool): HTMLElement {
           tool.multiple && h("button", { class: "icon-btn", type: "button", title: "Move down", disabled: i === files.length - 1, onclick: () => move(i + 1) }, "↓"),
           h("button", { class: "icon-btn", type: "button", title: "Remove", onclick: () => (files.splice(i, 1), changed()) }, "✕"),
         );
-        item.addEventListener("dragstart", () => (dragIndex = i));
-        item.addEventListener("dragover", (e) => dragIndex >= 0 && e.preventDefault());
-        item.addEventListener("drop", (e) => {
-          if (dragIndex < 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          files.splice(i, 0, ...files.splice(dragIndex, 1));
-          dragIndex = -1;
-          render();
-        });
         return item;
       }),
     );
