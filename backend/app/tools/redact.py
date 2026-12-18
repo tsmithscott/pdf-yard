@@ -9,6 +9,7 @@ searchable text layer for what is still visible."""
 
 import io
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -25,6 +26,10 @@ from .stamp import hex_color
 
 MAX_BOXES = 5000
 MAX_TERMS = 50
+# Rendered redacted pages stay under this many pixels (the same cap the other
+# rendering tools use); huge pages get a lower resolution instead of
+# exhausting memory or tripping Pillow's decompression-bomb guard.
+MAX_RENDER_PIXELS = 50_000_000
 
 
 Box = tuple[float, float, float, float, tuple[int, int, int]]
@@ -35,7 +40,7 @@ def parse_boxes(raw: str, page_count: int, default_color: str) -> dict[int, list
     page from its top-left corner. A box may set its own "color"."""
     try:
         data = json.loads(raw or "[]")
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, RecursionError) as e:
         raise HTTPException(400, "Boxes must be a JSON list") from e
     if not isinstance(data, list) or len(data) > MAX_BOXES:
         raise HTTPException(400, f"Boxes must be a JSON list of at most {MAX_BOXES}")
@@ -186,7 +191,8 @@ def redact(
         for i, page_boxes in sorted(by_page.items()):
             prefix = workdir / f"redact-{i + 1}"
             run(
-                ["pdftoppm", "-f", i + 1, "-l", i + 1, "-singlefile", "-r", dpi, "-png"]
+                ["pdftoppm", "-f", i + 1, "-l", i + 1, "-singlefile", "-png"]
+                + ["-r", _capped_dpi(pdf.pages[i], dpi)]
                 + ["-cropbox", src, prefix],
                 label,
                 "Rendering pages",
@@ -221,6 +227,17 @@ def redact(
         ocr_pdf(target, label, out, languages or ["eng"], "skip", False, False, pages)
         if not out.exists():
             shutil.copy(target, out)
+
+
+def _capped_dpi(page: pikepdf.Page, dpi: int) -> int:
+    """`dpi`, lowered if needed so the rendered page stays under MAX_RENDER_PIXELS."""
+    x0, y0, x1, y1 = visible_box(page)
+    try:
+        unit = float(page.obj.get("/UserUnit", 1)) or 1
+    except (TypeError, ValueError):
+        unit = 1
+    area = max((x1 - x0) * (y1 - y0), 1) * unit * unit / (72 * 72)  # square inches
+    return max(1, min(dpi, int(math.sqrt(MAX_RENDER_PIXELS / area))))
 
 
 def _replace_in_place(pdf: pikepdf.Pdf, page: pikepdf.Page, new: pikepdf.Page) -> None:

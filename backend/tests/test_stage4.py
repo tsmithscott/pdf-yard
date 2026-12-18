@@ -335,6 +335,37 @@ def test_redact_find_on_cropped_rotated_pages(client, rotate):
     assert not stray  # the only dark pixels are the redaction box
 
 
+@needs_poppler
+def test_redact_huge_page_is_capped(client):
+    """A 200-inch page at 300 dpi would be 3.6 gigapixels; it must still come
+    back redacted at the page's size, just at a lower resolution."""
+    pdf = pikepdf.open(io.BytesIO(text_pdf("SECRET_BIG")))
+    pdf.pages[0].mediabox = [0, 0, 14400, 14400]
+    buf = io.BytesIO()
+    pdf.save(buf)
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", buf.getvalue(), "application/pdf")},
+        data={"boxes": json.dumps([{"page": 1, "x": 0, "y": 0, "w": 0.1, "h": 0.1}]), "dpi": "300"},
+    )
+    assert r.status_code == 200, r.text
+    assert b"SECRET_BIG" not in _all_text(r.content)
+    with pikepdf.open(io.BytesIO(r.content)) as out:
+        assert [float(v) for v in out.pages[0].mediabox] == [0, 0, 14400, 14400]
+        # Uncapped, pdftoppm gave up and the page came back as a 1x1 image.
+        (image,) = out.pages[0].get_images().values()
+        assert 5000 < image.Width <= 7071
+
+
+def test_redact_rejects_deeply_nested_boxes(client):
+    r = client.post(
+        "/api/redact",
+        files={"file": ("doc.pdf", text_pdf("x"), "application/pdf")},
+        data={"boxes": "[" * 100_000 + "]" * 100_000},
+    )
+    assert r.status_code == 400
+
+
 def test_redact_needs_boxes(client):
     r = client.post(
         "/api/redact",
