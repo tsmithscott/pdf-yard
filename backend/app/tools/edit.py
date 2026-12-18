@@ -93,7 +93,7 @@ def parse_objects(raw: str, page_count: int, image_count: int) -> list[Obj]:
     """Validate the editor's JSON list of objects."""
     try:
         data = json.loads(raw or "[]")
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, RecursionError) as e:
         raise HTTPException(400, "Objects must be a JSON list") from e
     if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
         raise HTTPException(400, "Objects must be a JSON list of objects")
@@ -102,7 +102,7 @@ def parse_objects(raw: str, page_count: int, image_count: int) -> list[Obj]:
     objs: list[Obj] = []
     for d in data:
         kind = d.get("kind")
-        if kind not in KINDS:
+        if not isinstance(kind, str) or kind not in KINDS:
             raise HTTPException(400, f"Unknown object kind '{kind}'")
         page = d.get("page")
         if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= page_count:
@@ -118,7 +118,7 @@ def parse_objects(raw: str, page_count: int, image_count: int) -> list[Obj]:
         o.size = _num(d.get("size", 14), "size", 4, 400)
         o.text = str(d.get("text", ""))[:20000]
         o.font = d.get("font", "helvetica")
-        if o.font not in FONTS:
+        if not isinstance(o.font, str) or o.font not in FONTS:
             raise HTTPException(400, f"Unknown font '{o.font}'")
         o.bold, o.italic = bool(d.get("bold")), bool(d.get("italic"))
         try:

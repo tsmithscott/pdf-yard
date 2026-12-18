@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from .common import open_pdf, select_pages
+from .common import open_pdf, page_rotation, select_pages
 
 VALID_ANGLES = {90, 180, 270}
 
@@ -15,5 +15,6 @@ def rotate(src_path: Path, label: str, out: Path, angle: int, pages: str = "") -
     with open_pdf(src_path, label) as pdf:
         selected = select_pages(pages, len(pdf.pages))
         for i in selected:
-            pdf.pages[i].rotate(angle, relative=True)
+            page = pdf.pages[i]
+            page.obj.Rotate = (page_rotation(page) + angle) % 360
         pdf.save(out)

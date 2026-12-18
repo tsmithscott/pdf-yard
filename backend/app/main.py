@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -12,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .config import settings
-from .jobs import Job, stem, sweep_stale_jobs
+from .jobs import STALE_AFTER, Job, stem, sweep_stale_jobs
 from .tools import compare as compare_tool
 from .tools import compress as compress_tool
 from .tools import crop as crop_tool
@@ -36,10 +38,23 @@ from .tools.split import split as split_pdf
 log = logging.getLogger("pdfyard")
 
 
+async def _sweep_forever() -> None:
+    while True:
+        await asyncio.sleep(900)
+        try:
+            await run_in_threadpool(sweep_stale_jobs, STALE_AFTER)
+        except Exception:
+            log.exception("Could not clean up old scratch folders")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     sweep_stale_jobs()
+    sweeper = asyncio.create_task(_sweep_forever())
     yield
+    sweeper.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await sweeper
 
 
 app = FastAPI(

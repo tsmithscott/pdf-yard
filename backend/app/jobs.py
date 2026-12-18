@@ -4,6 +4,7 @@ removed as soon as the response has been sent (or the request fails)."""
 import mimetypes
 import shutil
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -118,8 +119,22 @@ def _unique(name: str, used: set[str]) -> str:
     return candidate
 
 
-def sweep_stale_jobs() -> None:
-    """Remove scratch folders left behind by a crash or restart."""
-    if settings.work_dir.is_dir():
-        for child in settings.work_dir.glob("job-*"):
-            shutil.rmtree(child, ignore_errors=True)
+# A job folder older than this is left over (e.g. the browser disconnected
+# before the download finished, so the clean-up after sending never ran). The
+# slowest jobs (OCR, big Office batches) are stopped well before this.
+STALE_AFTER = 6 * 3600
+
+
+def sweep_stale_jobs(older_than: float = 0) -> None:
+    """Remove scratch folders left behind by a crash, restart or dropped
+    download. With `older_than` (seconds), only folders at least that old."""
+    if not settings.work_dir.is_dir():
+        return
+    cutoff = time.time() - older_than
+    for child in settings.work_dir.glob("job-*"):
+        try:
+            if older_than and child.stat().st_mtime > cutoff:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(child, ignore_errors=True)

@@ -7,7 +7,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
-from .common import open_pdf, select_pages
+from .common import finite, open_pdf, select_pages
 from .stamp import POSITIONS, anchor, hex_color, stamp
 
 FONTS = {
@@ -42,6 +42,7 @@ def watermark(
     scale:    image width as a fraction of the page width
     layer:    'over' draws on top of the content, 'under' behind it
     """
+    rotation = finite("Rotation", rotation) % 360
     if not text.strip() and image is None:
         raise HTTPException(400, "Enter watermark text or choose an image")
     if position not in POSITIONS:

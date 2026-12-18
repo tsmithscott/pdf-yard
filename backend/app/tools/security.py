@@ -45,8 +45,17 @@ def protect(
 def unlock(src: Path, label: str, out: Path, password: str) -> None:
     """Remove the password and any restrictions, given the correct password.
     Files with only an owner password (restrictions, no open password) can be
-    unlocked without one."""
-    with open_pdf(src, label, password) as pdf:
+    unlocked without one, so a wrong password is ignored for those."""
+    try:
+        with pikepdf.open(src):
+            needs_password = False
+    except pikepdf.PasswordError:
+        needs_password = True
+    except pikepdf.PdfError:
+        needs_password = False  # damaged; open_pdf below explains
+    if needs_password and not password:
+        raise HTTPException(400, f"Enter the password that opens {label}")
+    with open_pdf(src, label, password if needs_password else "") as pdf:
         if not pdf.is_encrypted:
             raise HTTPException(400, f"{label} is not password protected")
         pdf.save(out)  # saving without `encryption` writes an unencrypted file
