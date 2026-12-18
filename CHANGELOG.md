@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**Fixed:** Excel to PDF no longer splits wide sheets across extra pages or cuts off long headings and text. Columns whose content would be clipped are widened, sheets wider than a portrait page turn landscape, and anything still too wide is scaled to one page wide. Sheets with their own print scaling are left as their author set them.
+
 ## 1.0.0 (unreleased)
 
 The first release. One Docker image (`tsmithscott/pdfyard` on Docker Hub, `ghcr.io/tsmithscott/pdf-yard` on GitHub) for amd64 and arm64 with every tool below; no accounts, nothing stored, no outside services.

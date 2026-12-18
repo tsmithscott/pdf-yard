@@ -26,14 +26,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
 ARG OCR_LANGUAGES="eng deu fra spa ita por nld pol"
 
 # ghostscript: compress, auto-crop, repair, PDF/A. poppler-utils: PDF to images.
-# LibreOffice (no GUI): Office to PDF. Tesseract: OCR. Pango: HTML to PDF.
+# LibreOffice (no GUI): Office to PDF; python3-uno lets the system Python
+# drive it to fit spreadsheets to the page. Tesseract: OCR. Pango: HTML to PDF.
 # The fonts are metric-compatible stand-ins for Arial, Times, Calibri and
 # Cambria, so converted Office files keep their layout.
 # qpdf ships inside the pikepdf wheel.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv ghostscript poppler-utils \
-      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui python3-uno \
       tesseract-ocr $(for l in $OCR_LANGUAGES; do printf 'tesseract-ocr-%s ' "$l"; done) \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
       fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea \
