@@ -56,6 +56,7 @@ PDF_TOOLS = [
     ("/api/pdf-to-word", "file", {}),
     ("/api/pdf-to-excel", "file", {}),
     ("/api/pdf-to-powerpoint", "file", {}),
+    ("/api/edit/text", "file", {}),
     ("/api/edit", "file", {"objects": '[{"page": 1, "kind": "note", "x": 0.5, "y": 0.5}]'}),
     ("/api/redact/find", "file", {"terms": "x"}),
 ]

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**New:** Edit PDF can change text that is already in the document. Click a line, type, and press Enter. Unchanged words keep their exact look, new characters use the document's own font when it has them (otherwise the closest one installed), and the old text is taken out of the file instead of being covered up. Lines don't wrap, and text in scans and right-to-left text can't be edited.
+
 **Fixed:** Excel to PDF no longer splits wide sheets across extra pages or cuts off long headings and text. Columns whose content would be clipped are widened, sheets wider than a portrait page turn landscape, and anything still too wide is scaled to one page wide. Sheets with their own print scaling are left as their author set them.
 
 ## 1.0.0 (unreleased)

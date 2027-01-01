@@ -25,7 +25,7 @@ Everything below runs on your server. PDFYard has no accounts, keeps no files an
 | PDF to PowerPoint | One slide per page: the page artwork as background, every line of text as an editable text box |
 | PDF to PDF/A | PDF/A-1b, 2b or 3b via OCRmyPDF (pikepdf, falling back to Ghostscript) |
 | OCR | Searchable text layer with Tesseract via OCRmyPDF; several languages at once, skip/redo/force, deskew, auto-rotate |
-| Edit | Add text (any language), pictures, boxes, circles, lines, arrows, freehand drawing and whiteout in the browser; highlights and sticky notes are saved as real PDF comments |
+| Edit | Click text in the document to change or delete it, keeping its font, size and colour; add text (any language), pictures, boxes, circles, lines, arrows, freehand drawing and whiteout in the browser; highlights and sticky notes are saved as real PDF comments |
 | Sign | Draw, type (three handwriting fonts) or upload your signature and initials, place and resize them on any page, add your name and the date |
 | Redact | Mark areas by hand or find text (names, numbers, emails) to mark every match; redacted pages are rebuilt as images so the content underneath is gone for good; optional OCR to keep the rest searchable; strips metadata, attachments and scripts |
 | Compare | Report with every text change listed, then each page side by side: removed text in red, added text in green, other visual changes outlined |
@@ -87,6 +87,7 @@ backend/app/pages.py     page range parsing ("1-3, 5, 8-")
 backend/app/tools/       one module per PDF tool
 frontend/src/            tool grid, upload UI, per-tool options, pdf.js page views
 frontend/src/editor.ts   the page editor behind Edit, Sign and Redact
+frontend/src/textlayer.ts  clicking and changing text already in the document
 docker/README.md         Docker Hub overview (synced by CI)
 docs/                    self-hosting guide
 Dockerfile               builds the frontend, then the Ubuntu runtime (Python, Ghostscript, Poppler, LibreOffice, Tesseract)

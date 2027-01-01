@@ -30,6 +30,7 @@ from .tools import pdf_to_office as to_office
 from .tools import redact as redact_tool
 from .tools import repair as repair_tool
 from .tools import security
+from .tools import text_edit as text_tool
 from .tools import watermark as watermark_tool
 from .tools.merge import merge as merge_pdfs
 from .tools.rotate import rotate as rotate_pdf
@@ -583,7 +584,8 @@ Objects = Annotated[
         "ellipse, line, arrow, pen, whiteout, highlight, note) and x, y, w, h as fractions of "
         "the page as the reader sees it, from the top-left. Optional: color, fill, width "
         "(stroke, pt), opacity, text, size (font pt), font (helvetica, times, courier), bold, "
-        "italic, image (index into images), points ([[x, y], ...] for line, arrow and pen)."
+        "italic, image (index into images), points ([[x, y], ...] for line, arrow and pen). "
+        "Kind retext changes text already on the page; see /api/edit/text."
     ),
 ]
 
@@ -605,8 +607,25 @@ async def _edit(file: UploadFile, objects: str, images: list[UploadFile] | None,
 
 @app.post("/api/edit", response_class=FileResponse)
 async def edit(file: OneFile, objects: Objects, images: Images = None) -> FileResponse:
-    """Add text, images, shapes, freehand drawing, highlights and notes."""
+    """Change text in the document (see /api/edit/text) and add text, images,
+    shapes, freehand drawing, highlights and notes."""
     return await _edit(file, objects, images, "edited")
+
+
+@app.post("/api/edit/text")
+async def edit_text(file: OneFile, pages: Pages = "") -> dict:
+    """The lines of text that can be edited. Positions and sizes are fractions:
+    x of the page width, y of its height, w, h and size of its width; (x, y) is
+    the line's top-left corner, turned clockwise by angle degrees. To change a
+    line, send /api/edit an object like {"kind": "retext", "page": 1, "line": 0,
+    "was": "Old text", "text": "New text", "align": "left"}."""
+    job = Job()
+    try:
+        src = await job.save_pdf(file)
+        found = await run_in_threadpool(text_tool.lines, src, file.filename or "File", pages)
+        return {"pages": found}
+    finally:
+        job.cleanup()
 
 
 @app.post("/api/sign", response_class=FileResponse)

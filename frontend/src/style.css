@@ -176,6 +176,18 @@ textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--border); bo
 .ed-layer { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
 .editor[data-tool="select"] .ed-layer { cursor: default; }
 .editor[data-tool="text"] .ed-layer, .editor[data-tool="date"] .ed-layer { cursor: text; }
+/* Text that is already in the document (textlayer.ts) */
+.ed-srcs { position: absolute; inset: 0; pointer-events: none; }
+.ed-src { position: absolute; transform-origin: 0 0; border-radius: 2px; white-space: pre; line-height: 1.2; outline: 1px solid transparent; outline-offset: 1px; }
+.editor[data-tool="select"] .ed-src { pointer-events: auto; cursor: text; }
+.editor[data-tool="select"] .ed-src:hover { outline-color: #1a73e8; background-color: rgb(26 115 232 / 0.08); }
+.ed-src.selected, .editor[data-tool="select"] .ed-src:focus-visible { outline: 1.5px solid #1a73e8; }
+.ed-src-text { display: block; width: max-content; min-width: 4px; transform-origin: 0 0; outline: none; min-height: 1.2em; }
+.ed-src:not(.live) .ed-src-text { visibility: hidden; }
+.ed-src.live, .editor[data-tool="select"] .ed-src.live:hover { background-color: var(--paper, #fff); }
+.ed-src.editing { z-index: 3; }
+.ed-src.editing .ed-src-text { user-select: text; -webkit-user-select: text; }
+.ed-page-note.error { color: var(--danger); }
 .ed-obj { position: absolute; box-sizing: border-box; }
 .editor[data-tool="select"] .ed-obj { cursor: move; }
 .ed-obj.selected { outline: 1.5px dashed #1a73e8; outline-offset: 2px; }

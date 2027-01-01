@@ -5,7 +5,10 @@ Objects come from the browser editor in the page's *visual* coordinates as
 fractions of the page (0..1, origin top-left, as the reader sees the page).
 Drawn objects are flattened into the page through stamp(), which handles
 rotated and cropped pages. Highlights and notes become real PDF annotations
-so other viewers can still edit or reply to them."""
+so other viewers can still edit or reply to them.
+
+A "retext" object changes a line of text that is already in the document; see
+text_edit.py."""
 
 import json
 import math
@@ -22,6 +25,8 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .common import open_pdf, page_rotation, visible_box, visual_size
 from .stamp import hex_color, stamp
+from .text_edit import Change, parse_change
+from .text_edit import apply as apply_changes
 
 KINDS = {
     "text",
@@ -34,6 +39,7 @@ KINDS = {
     "whiteout",
     "highlight",
     "note",
+    "retext",
 }
 MAX_OBJECTS = 2000
 MAX_POINTS = 5000
@@ -79,6 +85,7 @@ class Obj:
     points: list[tuple[float, float]] = field(default_factory=list)
     rgb: tuple[float, float, float] = (0, 0, 0)
     fill_rgb: tuple[float, float, float] | None = None
+    change: Change | None = None
 
 
 def _num(v, name: str, lo: float, hi: float) -> float:
@@ -108,6 +115,10 @@ def parse_objects(raw: str, page_count: int, image_count: int) -> list[Obj]:
         if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= page_count:
             raise HTTPException(400, f"Page {page} does not exist (the PDF has {page_count})")
         o = Obj(page=page - 1, kind=kind)
+        if kind == "retext":
+            o.change = parse_change(d, page - 1)
+            objs.append(o)
+            continue
         # Positions may stick out past the page edge a little while dragging.
         for name in ("x", "y", "w", "h"):
             setattr(o, name, _num(d.get(name, 0), name, -1, 2))
@@ -319,9 +330,11 @@ def edit(src: Path, label: str, out: Path, objects: str, images: list[Path]) -> 
     with open_pdf(src, label) as pdf:
         objs = parse_objects(objects, len(pdf.pages), len(images))
         if not objs:
-            raise HTTPException(400, "Add something to the pages first")
+            raise HTTPException(400, "Add something or change some text first")
+        # First, while the pages are still as the editor saw them.
+        apply_changes(pdf, [o.change for o in objs if o.change])
         readers = _load_images(images)
-        drawn = [o for o in objs if o.kind not in ("highlight", "note")]
+        drawn = [o for o in objs if o.kind not in ("highlight", "note", "retext")]
         indexes = sorted({o.page for o in drawn})
         if indexes:
 
