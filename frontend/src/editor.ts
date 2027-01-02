@@ -6,8 +6,9 @@
  * page through the --s CSS variable (CSS pixels per point). */
 import { h } from "./dom";
 import { openPreview, type Preview } from "./preview";
+import { createTextLayer, type SourceLine, type TextLayer } from "./textlayer";
 
-export type Kind = "text" | "image" | "rect" | "ellipse" | "line" | "arrow" | "pen" | "whiteout" | "highlight" | "note" | "redact";
+export type Kind = "text" | "image" | "rect" | "ellipse" | "line" | "arrow" | "pen" | "whiteout" | "highlight" | "note" | "redact" | "retext";
 export type ToolId = "select" | "text" | "image" | "rect" | "ellipse" | "line" | "arrow" | "pen" | "whiteout" | "highlight" | "note" | "redact" | "stamp" | "date";
 export type Font = "helvetica" | "times" | "courier";
 
@@ -31,7 +32,15 @@ export interface EdObj {
   image?: Blob;
   src?: string;
   points?: [number, number][];
+  /** For "retext": the line of the document whose text becomes `text`. */
+  line?: SourceLine;
+  align?: Align;
 }
+
+/** Which end of a changed line stays put when its length changes. */
+export type Align = "left" | "center" | "right";
+
+const EDIT_TEXT_HINT = "Click any text in the document to change it. Click an item you added to select it, drag to move, drag the corner to resize.";
 
 const TOOLS: Record<ToolId, [label: string, icon: string, hint: string]> = {
   select: ["Select", "⬚", "Click an item to select it, drag to move, drag the corner to resize. Double-click text to edit it."],
@@ -50,7 +59,7 @@ const TOOLS: Record<ToolId, [label: string, icon: string, hint: string]> = {
   date: ["Date", "📅", "Click to add today's date."],
 };
 
-const FONT_CSS: Record<Font, string> = {
+export const FONT_CSS: Record<Font, string> = {
   helvetica: '"Liberation Sans", Arial, Helvetica, sans-serif',
   times: '"Liberation Serif", "Times New Roman", Times, serif',
   courier: '"Liberation Mono", "Courier New", Courier, monospace',
@@ -80,6 +89,8 @@ interface Page {
   w: number; // points
   h: number;
   rendered: boolean;
+  base?: HTMLCanvasElement; // the page as it is in the file
+  note: HTMLElement; // next to the page number
 }
 
 export interface Stamp {
@@ -91,6 +102,8 @@ export interface Stamp {
 
 export interface EditorOptions {
   tools: ToolId[];
+  /** Let the reader click text that is already in the document and change it. */
+  editText?: boolean;
   /** Called when the list of objects changes. */
   onChange?(): void;
 }
@@ -142,6 +155,18 @@ export function createEditor(opts: EditorOptions): Editor {
   toolbar.append(undoBtn, imagePicker);
   const pageList = h("div", { class: "ed-pages" });
   const main = h("div", { class: "editor", hidden: true }, toolbar, hint, pageList);
+  const text: TextLayer | null = opts.editText
+    ? createTextLayer({
+        props: () => renderProps(),
+        edits: (page) => objs.filter((o) => o.kind === "retext" && o.page === page),
+        set(page, line, value, align) {
+          checkpoint();
+          objs = objs.filter((o) => o.line !== line);
+          if (value !== line.text) objs.push({ id: nextId++, page, x: 0, y: 0, w: 0, h: 0, ...BASE, kind: "retext", line, text: value, align });
+          opts.onChange?.();
+        },
+      })
+    : null;
   const props = h("div", { class: "options ed-props" });
 
   imagePicker.addEventListener("change", async () => {
@@ -159,7 +184,7 @@ export function createEditor(opts: EditorOptions): Editor {
     tool = t;
     for (const [id, b] of toolButtons) b.setAttribute("aria-pressed", String(id === t || (t === "stamp" && id === stampSource)));
     main.dataset.tool = t;
-    hint.textContent = TOOLS[t][2];
+    hint.textContent = text && t === "select" ? EDIT_TEXT_HINT : TOOLS[t][2];
     if (t !== "select") select(null);
     else renderProps();
   }
@@ -172,6 +197,7 @@ export function createEditor(opts: EditorOptions): Editor {
 
   function select(o: EdObj | null) {
     if (editing && editing !== o) stopEditing();
+    text?.select(null);
     selected = o;
     for (const [id, el] of els) el.classList.toggle("selected", id === o?.id);
     renderProps();
@@ -188,6 +214,7 @@ export function createEditor(opts: EditorOptions): Editor {
     undoBtn.disabled = !history.length;
     if (!prev) return;
     stopEditing();
+    text?.select(null);
     objs = prev;
     selected = null;
     repaintAll();
@@ -246,6 +273,7 @@ export function createEditor(opts: EditorOptions): Editor {
   }
 
   function paint(o: EdObj) {
+    if (o.kind === "retext") return; // drawn by the text layer
     const page = pages[o.page];
     if (!page) return;
     let el = els.get(o.id);
@@ -310,6 +338,7 @@ export function createEditor(opts: EditorOptions): Editor {
     for (const el of els.values()) el.remove();
     els.clear();
     for (const o of objs) paint(o);
+    text?.sync();
   }
 
   // ---- text editing ----
@@ -363,6 +392,16 @@ export function createEditor(opts: EditorOptions): Editor {
       const objEl = target.closest<HTMLElement>(".ed-obj");
       const hitObj = objEl ? objs.find((o) => String(o.id) === objEl.dataset.id) : undefined;
       if (hitObj && hitObj === editing) return; // clicks inside text being edited
+      if (text && tool === "select" && !hitObj) {
+        if (text.isEditing(target)) return; // moving the caret
+        const line = text.at(target);
+        if (line) {
+          e.preventDefault();
+          select(null);
+          text.edit(line, e);
+          return;
+        }
+      }
       const p = frac(page, e);
       if (target.closest(".ed-del") && hitObj) {
         e.preventDefault();
@@ -493,6 +532,9 @@ export function createEditor(opts: EditorOptions): Editor {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) {
       e.preventDefault();
       undo();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && text?.selected() && !typing) {
+      e.preventDefault();
+      text.clear();
     } else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) {
       e.preventDefault();
       remove(selected);
@@ -506,11 +548,15 @@ export function createEditor(opts: EditorOptions): Editor {
   // ---- property panel ----
 
   function renderProps() {
+    if (text?.selected()) {
+      props.replaceChildren(...text.panel());
+      return;
+    }
     const o = selected;
     const kind: Kind | null = o ? o.kind : tool in TOOLS && !["select", "stamp", "image"].includes(tool) ? (tool === "date" ? "text" : (tool as Kind)) : null;
     props.replaceChildren();
     if (!kind) {
-      props.append(h("small", { class: "muted" }, "Select an item on the page to change or delete it."));
+      props.append(h("small", { class: "muted" }, text ? "Click text in the document to change it, or select an item you added." : "Select an item on the page to change or delete it."));
       return;
     }
     const target: Style = o ?? styleFor(kind);
@@ -523,7 +569,7 @@ export function createEditor(opts: EditorOptions): Editor {
       }
       styleFor(kind)[key] = value;
     };
-    const title = o ? `Selected: ${TOOLS[o.kind][0].toLowerCase()}` : TOOLS[tool][0];
+    const title = o && o.kind !== "retext" ? `Selected: ${TOOLS[o.kind][0].toLowerCase()}` : TOOLS[tool][0];
     props.append(h("h3", { class: "ed-props-title" }, title));
     const row = (...kids: HTMLElement[]) => h("div", { class: "row" }, ...kids);
     const fieldOf = (label: string, input: HTMLElement) => h("label", { class: "field" }, h("span", {}, label), input);
@@ -600,9 +646,16 @@ export function createEditor(opts: EditorOptions): Editor {
     const width = Math.max(300, Math.min(1000, page.el.clientWidth || 700));
     const canvas = await preview.render(i, (width * Math.max(page.w, page.h)) / page.w);
     if (gen !== generation) return;
-    canvas.className = "ed-canvas";
-    page.el.prepend(canvas);
+    page.base = canvas;
+    showCanvas(page, canvas);
     page.el.classList.remove("loading");
+    void text?.pageShown(i);
+  }
+
+  function showCanvas(page: Page, canvas: HTMLCanvasElement) {
+    canvas.className = "ed-canvas";
+    page.el.querySelector(".ed-canvas")?.remove();
+    page.el.prepend(canvas);
   }
 
   async function load(file: File | undefined) {
@@ -619,6 +672,7 @@ export function createEditor(opts: EditorOptions): Editor {
     undoBtn.disabled = true;
     els.clear();
     selected = editing = null;
+    text?.load(null, []);
     pageList.replaceChildren();
     main.hidden = !file;
     if (!file) return;
@@ -634,13 +688,23 @@ export function createEditor(opts: EditorOptions): Editor {
         const layer = h("div", { class: "ed-layer" });
         const el = h("div", { class: "ed-page loading", "data-index": String(i) }, layer);
         el.style.aspectRatio = `${size.width} / ${size.height}`;
-        const page: Page = { el, layer, w: size.width, h: size.height, rendered: false };
+        const page: Page = { el, layer, w: size.width, h: size.height, rendered: false, note: h("span", { class: "ed-page-note" }) };
         pages.push(page);
         attach(page, i);
-        pageList.append(h("figure", { class: "ed-figure" }, el, h("figcaption", {}, `Page ${i + 1} of ${sizes.length}`)));
+        pageList.append(h("figure", { class: "ed-figure" }, el, h("figcaption", {}, `Page ${i + 1} of ${sizes.length}`, page.note)));
         observer.observe(el);
         resize.observe(el);
       });
+      text?.load(
+        file,
+        pages.map((page) => ({
+          layer: page.layer,
+          width: page.w,
+          base: () => page.base,
+          show: (canvas) => showCanvas(page, canvas ?? page.base!),
+          note: (message) => (page.note.textContent = message ? ` · ${message}` : ""),
+        })),
+      );
       setTool(tool);
       opts.onChange?.();
     } catch {
@@ -650,10 +714,12 @@ export function createEditor(opts: EditorOptions): Editor {
 
   function collect(form: FormData) {
     stopEditing();
+    text?.commit();
     const blobs: Blob[] = [];
     const out = objs
       .filter((o) => o.kind !== "redact")
       .map((o) => {
+        if (o.kind === "retext") return retextObject(o);
         let { w, h: hgt } = o;
         const el = els.get(o.id);
         const page = pages[o.page];
@@ -686,6 +752,7 @@ export function createEditor(opts: EditorOptions): Editor {
         els.delete(o.id);
       }
       objs = objs.filter((x) => kind && x.kind !== kind);
+      text?.sync();
       select(null);
       opts.onChange?.();
     },
@@ -694,6 +761,11 @@ export function createEditor(opts: EditorOptions): Editor {
     pageCount: () => pages.length,
     collect,
   };
+}
+
+/** A changed line of the document in the form /api/edit takes. */
+export function retextObject(o: EdObj) {
+  return { page: o.page + 1, kind: o.kind, line: o.line!.line, was: o.line!.text, text: o.text, align: o.align };
 }
 
 /** Turn an image file or blob into something the stamp tool can place. */

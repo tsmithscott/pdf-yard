@@ -75,7 +75,7 @@ export const TOOLS: Tool[] = [
   { id: "page-numbers", name: "Page numbers", blurb: "Stamp page numbers where you want them, in your own format.", icon: "#", endpoint: "/api/page-numbers", multiple: false, minFiles: 1, group: "edit" },
   { id: "watermark", name: "Watermark", blurb: "Put text or an image over or under your pages.", icon: "◈", endpoint: "/api/watermark", multiple: false, minFiles: 1, group: "edit" },
   { id: "crop", name: "Crop PDF", blurb: "Trim margins, or cut away the white space automatically.", icon: "⛶", endpoint: "/api/crop", multiple: false, minFiles: 1, group: "edit" },
-  { id: "edit", name: "Edit PDF", blurb: "Add text, pictures, shapes, drawings, highlights and notes.", icon: "✎", endpoint: "/api/edit", multiple: false, minFiles: 1, group: "edit" },
+  { id: "edit", name: "Edit PDF", blurb: "Click text to change it, or add text, pictures, shapes and notes.", icon: "✎", endpoint: "/api/edit", multiple: false, minFiles: 1, group: "edit" },
   { id: "compare", name: "Compare PDF", blurb: "See what changed between two versions, side by side.", icon: "⇆", endpoint: "/api/compare", multiple: true, minFiles: 2, maxFiles: 2, fileLabels: ["Original", "Changed"], previewPages: 2, group: "edit" },
   { id: "sign", name: "Sign PDF", blurb: "Draw, type or upload your signature and place it on the pages.", icon: "✍", endpoint: "/api/sign", multiple: false, minFiles: 1, group: "security" },
   { id: "redact", name: "Redact PDF", blurb: "Black out text and areas for good. Nothing underneath can be recovered.", icon: "▇", endpoint: "/api/redact", multiple: false, minFiles: 1, group: "security" },

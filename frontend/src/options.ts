@@ -587,11 +587,11 @@ function editorOptions(ed: Editor, extra: HTMLElement[], empty: string): Options
 }
 
 function editPdf(): Options {
-  const ed = createEditor({ tools: ["select", "text", "image", "rect", "ellipse", "line", "arrow", "pen", "highlight", "note", "whiteout"] });
+  const ed = createEditor({ editText: true, tools: ["select", "text", "image", "rect", "ellipse", "line", "arrow", "pen", "highlight", "note", "whiteout"] });
   return editorOptions(
     ed,
-    [h("small", { class: "muted" }, "Text, pictures, shapes and drawings become part of the page. Highlights and notes are kept as comments that other PDF readers can still edit.")],
-    "Add something to a page first.",
+    [h("small", { class: "muted" }, "Click any text in the document to change it. Text, pictures, shapes and drawings you add become part of the page. Highlights and notes are kept as comments that other PDF readers can still edit.")],
+    "Change some text or add something to a page first.",
   );
 }
 
